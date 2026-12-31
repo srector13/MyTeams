@@ -299,3 +299,65 @@ struct BrandThemeTests {
     }
     #endif
 }
+
+// MARK: - Link colour
+
+/// Every brand theme's link colour (`Theme.Palette.link`): its accent,
+/// clamped until it reads on each surface a link sits on.
+@Suite("Brand theme link colour")
+struct BrandThemeLinkTests {
+    @Test("Classic's link accent is the asset's; every other theme's is its lanes")
+    func linkAccents() throws {
+        #expect(BrandTheme.classic.linkAccent == .classic)
+        for theme in BrandTheme.allCases where !theme.isDefault {
+            let accent = theme.linkAccent
+            let light = try #require(theme.accentLightHex)
+            let dark = try #require(theme.accentDarkHex)
+            #expect("#" + accent.lightHex == light)
+            #expect("#" + accent.darkHex == dark)
+            #expect(accent.lightHighContrastHex == nil)
+            #expect(accent.darkHighContrastHex == nil)
+        }
+    }
+
+    @Test("Every theme's link reads at 4.5:1 on every surface, in both schemes, and at 7:1 under Increase Contrast")
+    func everyThemeReads() {
+        for theme in BrandTheme.allCases {
+            for scheme in [ColorScheme.light, .dark] {
+                for surface in Theme.Palette.LinkSurface.allCases {
+                    for contrast in [ColorSchemeContrast.standard, .increased] {
+                        let link = Theme.Palette.linkHex(accent: theme.linkAccent, scheme: scheme, contrast: contrast, surface: surface)
+                        let minimum = contrast == .increased ? Theme.Palette.linkIncreasedContrast : Theme.Palette.linkMinimumContrast
+                        for background in Theme.Palette.linkSurfaceHexes(scheme: scheme, surface: surface) {
+                            let ratio = TeamColors.contrastRatio(link, background) ?? 0
+                            #expect(ratio >= minimum, "\(theme) \(scheme) \(surface) \(contrast): \(link) on \(background) is \(ratio)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test("A theme's link reads on the seed teams' tinted pages")
+    func everyThemeOnTeamPages() {
+        for theme in BrandTheme.allCases {
+            let light = Theme.Palette.linkHex(accent: theme.linkAccent, scheme: .light)
+            let dark = Theme.Palette.linkHex(accent: theme.linkAccent, scheme: .dark)
+            for fill in ["E31837", "0051BA", "004687", "002A5C"] {
+                let lightTop = Theme.Ambient.topGlow(fill: fill, scheme: .light)
+                let lightField = Theme.Ambient.pageField(fill: fill, scheme: .light)
+                let darkField = Theme.Ambient.pageField(fill: fill, scheme: .dark)
+                #expect((TeamColors.contrastRatio(light, lightTop) ?? 0) >= 4.5, "\(theme): \(light) on \(lightTop)")
+                #expect((TeamColors.contrastRatio(light, lightField) ?? 0) >= 4.5, "\(theme): \(light) on \(lightField)")
+                #expect((TeamColors.contrastRatio(dark, darkField) ?? 0) >= 4.5, "\(theme): \(dark) on \(darkField)")
+            }
+        }
+    }
+
+    @Test("An accent that already reads is the link, unchanged")
+    func unchangedWhenItReads() {
+        #expect(Theme.Palette.linkHex(accent: BrandTheme.classic.linkAccent, scheme: .light) == "0051BA")
+        #expect(Theme.Palette.linkHex(accent: BrandTheme.classic.linkAccent, scheme: .dark) == "4C8DF6")
+        #expect(Theme.Palette.linkHex(accent: BrandTheme.cobalt.linkAccent, scheme: .light) == "2443F2")
+    }
+}
