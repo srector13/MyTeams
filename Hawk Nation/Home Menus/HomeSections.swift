@@ -139,19 +139,40 @@ struct StackedCarousel<Item: Identifiable, Row: View>: View {
     }
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: Theme.Layout.groupGap) {
-            ForEach(shown) { item in
-                row(item)
-            }
+        stack
+            .padding(.horizontal, isInset ? Theme.Layout.cardPadding : 0)
+            .padding(.bottom, isInset ? Theme.Layout.cardPadding : 0)
+    }
 
-            if items.count > collapsedCount {
-                HeaderLink(showsAll ? "Show Fewer" : "Show All \(items.count)", showsChevron: false) {
-                    showsAll.toggle()
-                }
+    /// The few rows shown at first in a plain stack, whose height is known
+    /// in the page's first layout. A lazy stack's is an estimate it
+    /// corrects as its rows are made, and that correction moved the page
+    /// it is in: a team page opened scrolled up by the height of its bar.
+    /// Lazy only once every item is asked for, a season or a full roster.
+    @ViewBuilder
+    private var stack: some View {
+        if showsAll {
+            LazyVStack(alignment: .leading, spacing: Theme.Layout.groupGap) {
+                rows
+            }
+        } else {
+            VStack(alignment: .leading, spacing: Theme.Layout.groupGap) {
+                rows
             }
         }
-        .padding(.horizontal, isInset ? Theme.Layout.cardPadding : 0)
-        .padding(.bottom, isInset ? Theme.Layout.cardPadding : 0)
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        ForEach(shown) { item in
+            row(item)
+        }
+
+        if items.count > collapsedCount {
+            HeaderLink(showsAll ? "Show Fewer" : "Show All \(items.count)", showsChevron: false) {
+                showsAll.toggle()
+            }
+        }
     }
 }
 
