@@ -107,24 +107,37 @@ final class myTeamsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["teamBrowser.sport.basketball"].exists)
     }
 
-    /// The search tab finds a team nobody follows and opens its full page,
-    /// with the Follow button in its bar. The league catalogs are served
-    /// from fixtures, so the NBA's always lists the Lakers; the launch
-    /// follows the four bundled teams, none of them the Lakers.
+    /// Search finds a team nobody follows and opens its full page, with
+    /// the Follow button in its bar. The league catalogs are served from
+    /// fixtures, so the NBA's always lists the Lakers; the launch follows
+    /// the four bundled teams, none of them the Lakers.
+    ///
+    /// Search is a button in Home's bar on an iPhone, where the tab bar's
+    /// five slots go to Home and the four teams with no "More", and the
+    /// search tab on an iPad.
     @MainActor
     func testSearchTabOpensTeamPage() throws {
         let app = launchWithFixtures()
         XCTAssertTrue(teamTabs(app).firstMatch.waitForExistence(timeout: 10), "No tab bar: the launch follows four teams.")
 
+        let fromHomeBar = app.buttons["home.search"].waitForExistence(timeout: 5)
+        if fromHomeBar {
+            XCTAssertEqual(teamTabs(app).count, 4, "Not every followed team has a tab in the bar.")
+            XCTAssertFalse(app.tabBars.buttons[Self.moreTabLabel].exists, "Four teams still leave a More tab in the bar.")
+        }
+
         // On a cold launch the bar can redraw under the first tap.
         let field = app.searchFields.firstMatch
         for _ in 0..<3 where !field.exists {
             let tab = searchTab(app)
-            XCTAssertTrue(tab.waitForExistence(timeout: 5), "No search tab in the bar.")
+            XCTAssertTrue(tab.waitForExistence(timeout: 5), "No way to Search: no button in Home's bar, no search tab.")
             tab.tap()
             _ = field.waitForExistence(timeout: 5)
         }
-        XCTAssertTrue(field.exists, "The search tab has no search field.")
+        XCTAssertTrue(field.exists, "Search has no search field.")
+        if fromHomeBar {
+            XCTAssertTrue(app.buttons["search.close"].exists, "Search over the tabs has no close button.")
+        }
         // Before typing: the sports to browse, as the team browser has.
         XCTAssertTrue(app.buttons["teamBrowser.sport.basketball"].waitForExistence(timeout: 5), "No Browse by Sport on the search tab.")
 
@@ -301,13 +314,15 @@ final class myTeamsUITests: XCTestCase {
     /// The search tab, at the bar's trailing end; not a team's tab.
     private static let searchTabLabel = "Search"
 
-    /// The search tab, by its identifier, or its label on a launch whose
-    /// bar lost its identifiers (`teamTabs`). iOS 26 draws a search-role
-    /// tab apart from the others, so it's looked for anywhere as well as
-    /// in the tab bar.
+    /// The way to Search: the button in Home's bar on an iPhone, or the
+    /// search tab on an iPad, by its identifier, or its label on a launch
+    /// whose bar lost its identifiers (`teamTabs`). iOS 26 draws a
+    /// search-role tab apart from the others, so it's looked for anywhere
+    /// as well as in the tab bar.
     @MainActor
     private func searchTab(_ app: XCUIApplication) -> XCUIElement {
         let candidates = [
+            app.buttons["home.search"],
             app.tabBars.buttons["search.tab"],
             app.tabBars.buttons[Self.searchTabLabel],
             app.buttons["search.tab"],

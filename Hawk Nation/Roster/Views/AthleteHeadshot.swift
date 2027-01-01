@@ -485,58 +485,66 @@ struct PhotoCreditsView: View {
     var body: some View {
         List {
             Section {
-                if store.shownThisSession.isEmpty {
+                let commons = store.shownThisSession
+                if commons.isEmpty {
                     Text("No Wikimedia Commons photos shown yet.")
                         .font(Theme.Typography.body)
                         .foregroundStyle(Theme.Palette.metadata)
+                        .listCardRow(.only)
                 } else {
-                    ForEach(store.shownThisSession, id: \.fileTitle) { photo in
+                    ForEach(Array(commons.enumerated()), id: \.element.fileTitle) { index, photo in
                         PhotoCreditRow(photo: photo)
+                            .listCardRow(ListCardPosition.at(index, of: commons.count))
                     }
                 }
             } footer: {
-                Text("Player photos come from ESPN. Where ESPN has none, the photo is from Wikimedia Commons, found through Wikidata, and is used under the licence shown.")
+                ListFootnote("Player photos come from ESPN. Where ESPN has none, the photo is from Wikimedia Commons, found through Wikidata, and is used under the licence shown.")
             }
 
             if !apiFootball.shownThisSession.isEmpty {
                 Section {
-                    ForEach(apiFootball.shownThisSession, id: \.playerID) { photo in
+                    let photos = apiFootball.shownThisSession
+                    ForEach(Array(photos.enumerated()), id: \.element.playerID) { index, photo in
                         SourceCreditRow(name: photo.name, credit: ApiFootballPhoto.creditLine)
+                            .listCardRow(ListCardPosition.at(index, of: photos.count))
                     }
                 } header: {
-                    Text("API-Football")
+                    ListGroupHeader("API-Football")
                 } footer: {
-                    Text("Where ESPN has no soccer player's photo, it may be from API-Football / API-Sports, found with your own API key.")
+                    ListFootnote("Where ESPN has no soccer player's photo, it may be from API-Football / API-Sports, found with your own API key.")
                 }
             }
 
             if !fotMob.shownThisSession.isEmpty {
                 Section {
-                    ForEach(fotMob.shownThisSession, id: \.id) { member in
+                    let members = fotMob.shownThisSession
+                    ForEach(Array(members.enumerated()), id: \.element.id) { index, member in
                         SourceCreditRow(name: member.name, credit: FotMob.creditLine)
+                            .listCardRow(ListCardPosition.at(index, of: members.count))
                     }
                 } header: {
-                    Text("FotMob")
+                    ListGroupHeader("FotMob")
                 } footer: {
-                    Text("With FotMob (Experimental) on in Settings → Advanced, a soccer player's photo may come from FotMob, through its unofficial public endpoints. The photos belong to their owners.")
+                    ListFootnote("With FotMob (Experimental) on in Settings → Advanced, a soccer player's photo may come from FotMob, through its unofficial public endpoints. The photos belong to their owners.")
                 }
             }
 
             if !theSportsDB.shownThisSession.isEmpty {
                 Section {
-                    ForEach(theSportsDB.shownThisSession, id: \.playerID) { photo in
+                    let photos = theSportsDB.shownThisSession
+                    ForEach(Array(photos.enumerated()), id: \.element.playerID) { index, photo in
                         SourceCreditRow(name: photo.name, credit: TheSportsDB.creditLine)
+                            .listCardRow(ListCardPosition.at(index, of: photos.count))
                     }
                 } header: {
-                    Text("TheSportsDB")
+                    ListGroupHeader("TheSportsDB")
                 } footer: {
-                    Text("Where ESPN has no soccer player's photo, it may be from TheSportsDB, a free, community-run sports database. The photos belong to their owners.")
+                    ListFootnote("Where ESPN has no soccer player's photo, it may be from TheSportsDB, a free, community-run sports database. The photos belong to their owners.")
                 }
             }
         }
-        // The brand theme's field behind the list, as on Settings.
-        .scrollContentBackground(.hidden)
-        .themeAmbientPage()
+        // Settings' cards on the brand theme's field.
+        .themedList()
         .navigationTitle("Photo Credits")
         .navigationBarTitleDisplayMode(.inline)
         // Licences are fetched only for credits someone reads.

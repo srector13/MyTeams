@@ -15,8 +15,10 @@ import UIKit
 /// The app's root screen: the system tab bar, Home first — every
 /// favorite's live games, the week's upcoming games and results, and
 /// headlines together (`HomeView`, t_0b94af11) — then one tab per favorite
-/// team, each showing that team's scrolling page, and last the search tab,
-/// which finds any team and opens its page (`TeamBrowserView.SearchTab`).
+/// team, each showing that team's scrolling page, and Search, which finds
+/// any team and opens its page (`TeamBrowserView.SearchTab`): a tab at
+/// regular width, and at compact width a button in Home's bar, so the
+/// bar's five slots go to Home and four teams (`HomeTabs.searchIsTab`).
 /// The app opens on Home. Teams are added from Settings (t_fa6748f4), from
 /// Home's empty state, or by following one found in Search.
 ///
@@ -62,6 +64,14 @@ struct Home: View {
     /// moves the selection and unmounts the page, and Settings with it
     /// (A-5).
     @State private var showsSettings = false
+
+    /// Search, opened from Home's bar at compact width, where it has no tab
+    /// (`HomeTabs.searchIsTab`): the browser over the tab view, full screen.
+    @State private var showsSearch = false
+
+    /// Settings opened from a team's page inside Search's cover. Its own,
+    /// since `showsSettings`' sheet is under the cover.
+    @State private var showsSearchSettings = false
 
     /// Each team's model and scroll offset, kept while its page is not
     /// mounted.
@@ -236,13 +246,17 @@ struct Home: View {
         // browsing there.
         .onChange(of: navigator.request) { _, _ in
             guard let team = navigator.takeRequest() else { return }
-            if selection == HomeTabs.searchID {
+            if showsSearch || selection == HomeTabs.searchID {
                 searchPath = HomeRouting.searchPath(searchPath, opening: team)
             } else {
                 apply(HomeRouting.teamOpened(routing, team: team, teams: teams.map(\.id)))
             }
         }
-        .onChange(of: deepLinkedTeamID, initial: true) { _, _ in
+        .onChange(of: deepLinkedTeamID, initial: true) { _, link in
+            // A link's page opens under Search's cover, so the cover goes.
+            if link != nil {
+                showsSearch = false
+            }
             apply(HomeRouting.linkChanged(routing, teams: teams.map(\.id), favoriteIDs: store.teamIDs))
         }
         // A linked team that is not a favorite: its page, over a
@@ -284,6 +298,20 @@ struct Home: View {
         .sheet(isPresented: $showsSettings) {
             SettingsView()
         }
+        .fullScreenCover(isPresented: $showsSearch) {
+            searchCover
+        }
+        // Search moves between the bar and Home's button with the width
+        // (an iPad's window resized): it stays open across the move.
+        .onChange(of: searchIsTab) { _, isTab in
+            let placed = HomeRouting.searchPlaced(selection: selection, showsCover: showsSearch, isTab: isTab)
+            if selection != placed.selection {
+                selection = placed.selection
+            }
+            if showsSearch != placed.showsCover {
+                showsSearch = placed.showsCover
+            }
+        }
         // A key saved, or the toggle turned on, in that sheet: the team
         // page under it has its roster already and asks nothing more, so
         // the API-Football store sweeps what it has seen (t_1fa9b665).
@@ -296,18 +324,23 @@ struct Home: View {
     /// under the system's "More" (`HomeTabs.barCount`). Teams are added
     /// from Settings (t_fa6748f4).
     ///
+    /// Search is a tab at regular width only (`HomeTabs.searchIsTab`). At
+    /// compact width the system counts a search-role tab among the bar's
+    /// five, which sent a fourth team under "More", so there Search is a
+    /// button in Home's bar and the five slots are Home's and four teams'.
+    ///
     /// The search tab is declared after the teams the bar shows and before
-    /// those under "More". iOS 26 draws a search-role tab apart, at the
-    /// bar's trailing end, wherever it is declared; should the system ever
-    /// count it as an ordinary tab instead, this order keeps it in the bar
-    /// rather than under "More" (`HomeTabs.fixedTabCount`).
+    /// those under "More": iOS 26 draws a search-role tab apart, at the
+    /// bar's trailing end, wherever it is declared.
     @ViewBuilder
     private var tabs: some View {
         let _ = crestRevision
         let barCount = HomeTabs.barCount(
             teamCount: teams.count,
-            // Home and Search always hold two of the bar's slots.
-            barCapacity: sizeClass == .compact ? HomeTabs.compactCapacity - HomeTabs.fixedTabCount : nil
+            // Home always holds one of the bar's slots.
+            barCapacity: sizeClass == .compact
+                ? HomeTabs.compactCapacity - HomeTabs.fixedTabCount(searchIsTab: searchIsTab)
+                : nil
         )
         TabView(selection: tabSelection) {
             homeTab
@@ -316,7 +349,9 @@ struct Home: View {
                 teamTab(team, inMore: false)
             }
 
-            searchTab
+            if searchIsTab {
+                searchTab
+            }
 
             ForEach(Array(teams.dropFirst(barCount))) { team in
                 teamTab(team, inMore: true)
@@ -354,24 +389,65 @@ struct Home: View {
     /// bar and sidebar.
     private var searchTab: some TabContent<TeamRef.ID> {
         Tab("Search", systemImage: "magnifyingglass", value: HomeTabs.searchID, role: .search) {
-            TeamBrowserView(
-                title: "Search",
-                searchTab: TeamBrowserView.SearchTab(
-                    path: $searchPath,
-                    isOnScreen: selection == HomeTabs.searchID,
-                    teamPage: { team in
-                        AnyView(TeamPageBody(
-                            team: team,
-                            pages: pages,
-                            isVisit: true,
-                            showSettings: { showsSettings = true }
-                        ))
-                    }
-                )
+            searchBrowser(
+                isOnScreen: selection == HomeTabs.searchID,
+                close: nil,
+                showSettings: { showsSettings = true }
             )
             .modifier(TabPageChrome(theme: brandTheme))
         }
         .accessibilityIdentifier("search.tab")
+    }
+
+    /// Whether Search is a tab in the bar, rather than a button in Home's
+    /// bar (`HomeTabs.searchIsTab`).
+    private var searchIsTab: Bool {
+        HomeTabs.searchIsTab(isCompactWidth: sizeClass == .compact)
+    }
+
+    /// Search over the tab view, at compact width: the same browser and
+    /// stack as the tab's, with a close button on its first page. The
+    /// cover is outside the tab view, so it is handed what the tabs' pages
+    /// read from it.
+    private var searchCover: some View {
+        GeometryReader { proxy in
+            searchBrowser(
+                isOnScreen: true,
+                close: { showsSearch = false },
+                showSettings: { showsSearchSettings = true }
+            )
+            .environment(\.containerSize, proxy.size)
+        }
+        .environment(navigator)
+        .tint(brandTheme.accentColor)
+        .sheet(isPresented: $showsSearchSettings) {
+            SettingsView()
+        }
+    }
+
+    /// The search browser on `searchPath`, as the tab's root or the
+    /// cover's (`close`).
+    private func searchBrowser(
+        isOnScreen: Bool,
+        close: (@MainActor () -> Void)?,
+        showSettings: @escaping @MainActor () -> Void
+    ) -> some View {
+        TeamBrowserView(
+            title: "Search",
+            searchTab: TeamBrowserView.SearchTab(
+                path: $searchPath,
+                isOnScreen: isOnScreen,
+                teamPage: { team in
+                    AnyView(TeamPageBody(
+                        team: team,
+                        pages: pages,
+                        isVisit: true,
+                        showSettings: showSettings
+                    ))
+                },
+                close: close
+            )
+        )
     }
 
     /// Home: the favorites' live games, the week's upcoming games and
@@ -381,7 +457,13 @@ struct Home: View {
             HomeView(
                 teams: teams,
                 addTeams: { showsBrowser = true },
-                showSettings: { showsSettings = true }
+                showSettings: { showsSettings = true },
+                // Search's tab is in the bar at regular width.
+                showSearch: searchIsTab ? nil : {
+                    // From its first page each time, as a tab's root is.
+                    searchPath = []
+                    showsSearch = true
+                }
             )
             .modifier(TabPageChrome(theme: brandTheme))
         } label: {
@@ -540,6 +622,21 @@ enum HomeRouting {
         }
         next.visits[next.selection] = path
         return next
+    }
+
+    /// Where Search is once its placement changes with the width
+    /// (`HomeTabs.searchIsTab`): open as the tab when it was open as the
+    /// cover, and the other way round, the reader never losing it. With
+    /// no tab to hold it, a selection on Search's goes back to Home's,
+    /// which the cover is over.
+    static func searchPlaced(selection: TeamRef.ID, showsCover: Bool, isTab: Bool) -> (selection: TeamRef.ID, showsCover: Bool) {
+        if isTab {
+            return (showsCover ? HomeTabs.searchID : selection, false)
+        }
+        if selection == HomeTabs.searchID {
+            return (HomeTabs.homeID, true)
+        }
+        return (selection, showsCover)
     }
 
     /// The search tab's stack with `team`'s page pushed on it, for a page
@@ -903,6 +1000,14 @@ private struct TeamPageBody: View {
 
     @State private var chrome: TeamPageChrome
 
+    /// Where the page was left, read once as the page is made. Not read
+    /// again as it appears: by then the scroll view may have reported a
+    /// first offset taken before its content settled under the bar, the
+    /// bar's own height, which `pages` keeps like any other. A new page
+    /// restored to that opened scrolled by the bar's height, its crest
+    /// under the status bar (seen at the largest text sizes).
+    @State private var restoredOffset: CGFloat
+
     @Environment(\.containerSize) private var containerSize
     @Environment(\.colorScheme) private var colorScheme
 
@@ -913,6 +1018,7 @@ private struct TeamPageBody: View {
         self.pages = pages
         self.isVisit = isVisit
         self.showSettings = showSettings
+        _restoredOffset = State(initialValue: pages.scrollOffset(for: team.id))
         // Where the page was left, so a reopened page's bar doesn't flash
         // the hero's colours before its first scroll event.
         _chrome = State(initialValue: TeamPageChrome(
@@ -995,9 +1101,8 @@ private struct TeamPageBody: View {
             .onAppear {
                 // The team's model outlives the page, so its content is
                 // already laid out at full height here.
-                let savedOffset = pages.scrollOffset(for: team.id)
-                if savedOffset > 0 {
-                    position.scrollTo(point: CGPoint(x: 0, y: savedOffset))
+                if restoredOffset > 0 {
+                    position.scrollTo(point: CGPoint(x: 0, y: restoredOffset))
                 }
                 chrome.update(reduceMotion: settings.reduceMotion)
             }
@@ -1362,17 +1467,22 @@ enum HomeTabs {
     /// team's id.
     static let searchID: TeamRef.ID = "search"
 
-    /// The tabs that aren't a favorite's: Home's, and Search's. The
-    /// favorites get the rest of the bar's room.
-    ///
-    /// Search counts even though iOS 26 draws a search-role tab apart, at
-    /// the bar's trailing end: whether the system also leaves it out of the
-    /// five slots isn't something the app can read. Counting it can only
-    /// mark one team too many as under "More", whose page is then mounted
-    /// before it's chosen (harmless: its task runs only on screen); not
-    /// counting it could leave a team the system lists under "More" marked
-    /// as in the bar, a blank page that never loads (t_fa6748f4).
-    static let fixedTabCount = 2
+    /// Whether Search is a tab in the bar: at regular width, where the
+    /// bar has room for every team beside it. At compact width the system
+    /// counts a search-role tab among the bar's five slots, though it
+    /// draws it apart: with four favorites that left Home, two teams,
+    /// "More" and Search, and the other two teams' pages under the More
+    /// list's own bar. There Search is a button in Home's bar instead
+    /// (`Home.showsSearch`), and Home and four teams fill the bar.
+    static func searchIsTab(isCompactWidth: Bool) -> Bool {
+        !isCompactWidth
+    }
+
+    /// The tabs that aren't a favorite's: Home's, and Search's where it is
+    /// a tab (`searchIsTab`). The favorites get the rest of the bar's room.
+    static func fixedTabCount(searchIsTab: Bool) -> Int {
+        searchIsTab ? 2 : 1
+    }
 
     /// Whether `tab` is one of the tabs that's always there with the bar:
     /// Home's or Search's.

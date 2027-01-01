@@ -361,6 +361,10 @@ struct TeamBrowserView: View {
         /// A team's full page, as a favorite's tab shows it, with the
         /// follow button in its bar (`TeamPageBody`, `isVisit`).
         let teamPage: @MainActor (TeamRef) -> AnyView
+        /// Closes Search where it is opened over the tabs, from Home's bar
+        /// at compact width (`Home.showsSearch`): a close button leads its
+        /// first page. `nil` for the tab, which has nothing to close.
+        var close: (@MainActor () -> Void)? = nil
     }
 
     /// What onboarding's teams step does when it's left.
@@ -613,6 +617,19 @@ struct TeamBrowserView: View {
                     }
                     .accessibilityHint("Goes to Home without picking a team. You can add teams there.")
                     .accessibilityIdentifier("onboarding.teams.skip")
+                }
+            }
+            // Search opened over the tabs closes from its first page;
+            // the pages pushed on it lead with the back button.
+            if let close = searchTab?.close, isRoot {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(role: .close) {
+                        close()
+                    } label: {
+                        Label("Close", systemImage: "xmark")
+                    }
+                    .accessibilityLabel("Close Search")
+                    .accessibilityIdentifier("search.close")
                 }
             }
             // Onboarding finishes with its own Done, below the list; the
