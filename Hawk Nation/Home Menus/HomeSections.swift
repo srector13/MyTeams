@@ -1658,7 +1658,11 @@ struct TeamHeaderSummary: Equatable, Sendable {
         now: Date = Date()
     ) {
         let standingsRecord = standings.flatMap { Self.standingsRecord(of: team.espnID, in: $0) }
-        self.record = games.isEmpty ? standingsRecord : record.summary
+        self.record = Self.headerRecord(
+            scheduleRecord: record,
+            hasGames: !games.isEmpty,
+            standingsRecord: standingsRecord
+        )
         self.standing = standings.flatMap {
             Self.standing(of: team.espnID, in: $0, leagueName: team.league.descriptor.displayName)
         }
@@ -1714,6 +1718,20 @@ struct TeamHeaderSummary: Equatable, Sendable {
                 ? "\(ordinalString(rank)) \(title)"
                 : "\(ordinalString(rank)) in \(title)"
         }
+    }
+
+    /// The record the header shows: the schedule's, once a game of it has
+    /// been played. Before that (an empty schedule, or a new season's with
+    /// nothing played yet) the standings row's, while it still has one:
+    /// the season just finished, which is the table the standing beside
+    /// it is from. The Royals in winter read "0-0 · 13th in AL", a new
+    /// season's record against last season's place.
+    static func headerRecord(scheduleRecord: Record, hasGames: Bool, standingsRecord: String?) -> String? {
+        guard hasGames else { return standingsRecord }
+        if scheduleRecord.gamesPlayed == 0, let standingsRecord {
+            return standingsRecord
+        }
+        return scheduleRecord.summary
     }
 
     /// The team's record as its standings row gives it, for a team whose

@@ -669,6 +669,22 @@ struct PollRanksTests {
         #expect(TeamHeaderSummary.standingsRecord(of: "no-such-team", in: table) == nil)
         #expect(TeamHeaderSummary.standingsRecord(of: entry.teamID, in: .empty) == nil)
     }
+
+    @Test("Before a season's first game the header keeps the standings' record, not 0-0 beside last season's place")
+    func headerRecordBeforeTheFirstGame() {
+        let unplayed = Record(wins: 0, losses: 0, format: .winLoss)
+        let played = Record(wins: 3, losses: 1, format: .winLoss)
+        // The Royals in winter: next season's schedule, nothing played,
+        // and last season's table.
+        #expect(TeamHeaderSummary.headerRecord(scheduleRecord: unplayed, hasGames: true, standingsRecord: "82-80") == "82-80")
+        // A new season whose table has been reset too: the schedule's own.
+        #expect(TeamHeaderSummary.headerRecord(scheduleRecord: unplayed, hasGames: true, standingsRecord: nil) == "0-0")
+        // Once a game is played the schedule's record leads.
+        #expect(TeamHeaderSummary.headerRecord(scheduleRecord: played, hasGames: true, standingsRecord: "82-80") == "3-1")
+        // No schedule at all: the table's, or nothing.
+        #expect(TeamHeaderSummary.headerRecord(scheduleRecord: unplayed, hasGames: false, standingsRecord: "82-80") == "82-80")
+        #expect(TeamHeaderSummary.headerRecord(scheduleRecord: unplayed, hasGames: false, standingsRecord: nil) == nil)
+    }
 }
 
 /// Counts a store's loads, from whatever task runs them.
