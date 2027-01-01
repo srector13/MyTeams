@@ -1000,6 +1000,14 @@ private struct TeamPageBody: View {
 
     @State private var chrome: TeamPageChrome
 
+    /// Where the page was left, read once as the page is made. Not read
+    /// again as it appears: by then the scroll view may have reported a
+    /// first offset taken before its content settled under the bar, the
+    /// bar's own height, which `pages` keeps like any other. A new page
+    /// restored to that opened scrolled by the bar's height, its crest
+    /// under the status bar (seen at the largest text sizes).
+    @State private var restoredOffset: CGFloat
+
     @Environment(\.containerSize) private var containerSize
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1010,6 +1018,7 @@ private struct TeamPageBody: View {
         self.pages = pages
         self.isVisit = isVisit
         self.showSettings = showSettings
+        _restoredOffset = State(initialValue: pages.scrollOffset(for: team.id))
         // Where the page was left, so a reopened page's bar doesn't flash
         // the hero's colours before its first scroll event.
         _chrome = State(initialValue: TeamPageChrome(
@@ -1092,9 +1101,8 @@ private struct TeamPageBody: View {
             .onAppear {
                 // The team's model outlives the page, so its content is
                 // already laid out at full height here.
-                let savedOffset = pages.scrollOffset(for: team.id)
-                if savedOffset > 0 {
-                    position.scrollTo(point: CGPoint(x: 0, y: savedOffset))
+                if restoredOffset > 0 {
+                    position.scrollTo(point: CGPoint(x: 0, y: restoredOffset))
                 }
                 chrome.update(reduceMotion: settings.reduceMotion)
             }

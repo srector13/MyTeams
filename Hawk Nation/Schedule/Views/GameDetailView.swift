@@ -217,9 +217,11 @@ struct GameDetailView: View {
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     /// Medium and large on iPhone; large alone in regular width, where the
-    /// medium detent left a small form sheet showing only the scoreboard.
+    /// medium detent left a small form sheet showing only the scoreboard,
+    /// and at accessibility text sizes, where half a screen cut the
+    /// scoreboard itself off partway down.
     private var detents: Set<PresentationDetent> {
-        if horizontalSizeClass == .regular || isPad {
+        if horizontalSizeClass == .regular || isPad || dynamicTypeSize.isAccessibilitySize {
             return [.large]
         }
         return [.medium, .large]

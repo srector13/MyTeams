@@ -429,19 +429,21 @@ struct HomeCustomizeSheet: View {
     private var form: some View {
         List {
             Section {
-                ForEach(layout.order) { kind in
+                let order: [HomeSectionKind] = layout.order
+                ForEach(order) { kind in
                     Toggle(isOn: shown(kind)) {
                         Label(kind.title, systemImage: kind.systemImage)
                     }
+                    .listCardRow(ListCardPosition.of(kind, in: order))
                     .accessibilityIdentifier("home.customize.\(kind.rawValue)")
                 }
                 .onMove { source, destination in
                     storage = layout.moving(fromOffsets: source, toOffset: destination).storage
                 }
             } header: {
-                Text("Sections")
+                ListGroupHeader("Sections")
             } footer: {
-                Text("Your next game always leads Home. Tap Edit to drag the sections into the order you like.")
+                ListFootnote("Your next game always leads Home. Tap Edit to drag the sections into the order you like.")
             }
 
             leaguesSection
@@ -451,12 +453,14 @@ struct HomeCustomizeSheet: View {
                     storage = HomeSectionLayout.standard.storage
                 }
                 .disabled(layout == .standard)
+                .listCardRow(.only)
                 .accessibilityIdentifier("home.customize.reset")
             }
         }
-        // The brand theme's faint field behind the list, as Settings has.
-        .scrollContentBackground(.hidden)
-        .themeAmbientPage()
+        // Settings' rows and cards on the brand theme's field: this is a
+        // page of Settings, and the same list from Home's foot.
+        .labelStyle(SettingsRowLabelStyle())
+        .themedList()
         .navigationTitle("Customize Home")
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
@@ -477,6 +481,7 @@ struct HomeCustomizeSheet: View {
                     Text(scope.title).tag(scope)
                 }
             }
+            .listCardRow(.first)
             .accessibilityIdentifier("home.customize.leagues.scope")
 
             Picker("Games per League", selection: $leaguesLimit) {
@@ -484,28 +489,33 @@ struct HomeCustomizeSheet: View {
                     Text(limit.title).tag(limit)
                 }
             }
+            .listCardRow(.middle)
             .accessibilityIdentifier("home.customize.leagues.limit")
 
             if leagues.contains(where: \.isCollege) {
                 Toggle("Top 25 Only", isOn: $rankedOnly)
+                    .listCardRow(.middle)
                     .accessibilityHint("In college leagues, lists only games with a ranked team.")
                     .accessibilityIdentifier("home.customize.leagues.top25")
             }
 
             Toggle("Include My Teams' Games", isOn: $includesMyTeams)
+                // The card's foot only with no league's switch under it.
+                .listCardRow(leagues.isEmpty ? .last : .middle)
                 .accessibilityHint("Lists your own teams' games among the league's, marked.")
                 .accessibilityIdentifier("home.customize.leagues.includeMine")
 
-            ForEach(leagues, id: \.self) { league in
+            ForEach(Array(leagues.enumerated()), id: \.element) { index, league in
                 Toggle(isOn: leagueShown(league)) {
                     Label(league.descriptor.displayName, systemImage: TeamColors.symbolName(for: league.descriptor.kind))
                 }
+                .listCardRow(ListCardPosition.at(index, of: leagues.count).joined(rowsBefore: true))
                 .accessibilityIdentifier("home.customize.league.\(league.path)")
             }
         } header: {
-            Text(HomeSectionKind.leagues.title)
+            ListGroupHeader(HomeSectionKind.leagues.title)
         } footer: {
-            Text("The other games in the leagues your teams play in. This Week shows the next seven days and the last two days' results.")
+            ListFootnote("The other games in the leagues your teams play in. This Week shows the next seven days and the last two days' results.")
         }
     }
 
