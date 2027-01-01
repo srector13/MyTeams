@@ -143,6 +143,21 @@ enum TeamLink {
     static func outset(forSize size: CGFloat) -> CGFloat {
         min(max((minimumTarget - size) / 2, 0), maximumOutset)
     }
+
+    /// How long after a tap on a sheet's crest the team's page opens, at
+    /// the earliest: long enough for the sheet to have closed, however
+    /// early it reports that it has.
+    static let closingTime: Duration = .milliseconds(900)
+
+    /// The least a closed sheet is given before the page opens under it.
+    static let restAfterClosing: Duration = .milliseconds(350)
+
+    /// How long a sheet that has just disappeared is given before the
+    /// team's page opens, `sinceTap` after the tap that closed it: what is
+    /// left of `closingTime`, and never less than `restAfterClosing`.
+    static func settle(sinceTap: Duration) -> Duration {
+        max(closingTime - sinceTap, restAfterClosing)
+    }
 }
 
 /// A crest's tap: opens its team's page through `openTeamLink`. Inside a
@@ -171,14 +186,16 @@ private struct TeamLinkTap: ViewModifier {
 /// A sheet's crests close the sheet, then open the team's page under it.
 /// The crest of the team whose page the sheet is over only closes it.
 ///
-/// The page opens once the sheet has gone, not as it goes: a page pushed
-/// while a sheet was still closing (a game's sheet zooming back to its
-/// card) was dropped, and the tap only closed the sheet.
+/// The page opens a moment after the sheet has gone, not as it goes: a
+/// page pushed while a sheet was still closing (a game's sheet zooming
+/// back to its card), or in the turn it disappeared, was dropped, and the
+/// tap only closed the sheet (`TeamLink.settle`).
 private struct TeamLinkSheet: ViewModifier {
-    /// The team to open when the sheet has closed.
+    /// The team to open when the sheet has closed, and when it was tapped.
     @MainActor
     private final class Pending {
         var team: TeamRef?
+        var tapped = ContinuousClock.now
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -192,9 +209,13 @@ private struct TeamLinkSheet: ViewModifier {
             .environment(\.openTeamLink, closing)
             .environment(\.teamLinkPageID, nil)
             .onDisappear {
-                guard let team = pending.team else { return }
+                guard let team = pending.team, let open else { return }
                 pending.team = nil
-                open?(team)
+                let wait = TeamLink.settle(sinceTap: ContinuousClock.now - pending.tapped)
+                Task { @MainActor in
+                    try? await Task.sleep(for: wait)
+                    open(team)
+                }
             }
     }
 
@@ -205,6 +226,7 @@ private struct TeamLinkSheet: ViewModifier {
         let pending = pending
         return { team in
             pending.team = team.id == underneath ? nil : team
+            pending.tapped = .now
             close()
         }
     }
