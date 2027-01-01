@@ -125,14 +125,9 @@ struct PlayerGameLogView: View {
                         .lineLimit(1)
 
                     // One line when the chips fit beside each other, else
-                    // one under another.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: Theme.Grid.half) {
-                            chipList(row, columns: columns)
-                        }
-                        VStack(alignment: .leading, spacing: Theme.Grid.half) {
-                            chipList(row, columns: columns)
-                        }
+                    // they wrap onto the next.
+                    ChipFlow(spacing: Theme.Grid.half) {
+                        chipList(row, columns: columns)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -307,5 +302,47 @@ private struct GameStatChip: View {
         .padding(.horizontal, Theme.Grid.x1)
         .padding(.vertical, Theme.Grid.half)
         .background(emphasized ? accent.opacity(0.2) : Theme.Surface.insetCard, in: Capsule())
+    }
+}
+
+/// Chips in reading order at their own sizes, wrapping onto a new line
+/// when the next one doesn't fit the width.
+private struct ChipFlow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width ?? .infinity).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let origins: [CGPoint] = arrange(subviews, width: bounds.width).origins
+        for (index, origin) in origins.enumerated() {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y),
+                anchor: .topLeading,
+                proposal: .unspecified
+            )
+        }
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (origins: [CGPoint], size: CGSize) {
+        var origins: [CGPoint] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for subview in subviews {
+            let size: CGSize = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += lineHeight + spacing
+                lineHeight = 0
+            }
+            origins.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (origins, CGSize(width: widest, height: y + lineHeight))
     }
 }

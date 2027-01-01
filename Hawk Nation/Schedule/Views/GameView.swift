@@ -276,7 +276,9 @@ struct GameView : View {
     /// "Live" alone and its period goes beneath (`footerLines`).
     private func pill(_ content: GameCardContent, colors: Theme.TilePalette, inColor: Bool) -> some View {
         let tintHex: String = Theme.Ambient.chipTint(fill: colors.fillHex)
-        var text: String = content.status
+        // A rail card is narrow and its footer has the date: a game more
+        // than a week off keeps only its time here.
+        var text: String = style == .schedule && !fillsRow ? content.railStatus : content.status
         if style == .home, content.phase == .live, let stage = content.liveStage {
             text = "\(content.status) · \(stage)"
         }
@@ -728,6 +730,14 @@ struct GameCardContent: Equatable {
         if untilStart > 0, untilStart < countdownWindow { return label }
         let time = timeLabel(of: start, calendar: calendar)
         return label.hasSuffix(time) ? label : "\(label) · \(time)"
+    }
+
+    /// The pill in a schedule's rail, where the card is narrow and its
+    /// footer gives the date: a far-off start's "Oct 14 · 3:25 PM" is cut
+    /// to its time, "3:25 PM". Every other status stands as it is.
+    var railStatus: String {
+        guard phase == .upcoming, let separator = status.range(of: " · ") else { return status }
+        return String(status[separator.upperBound...])
     }
 
     /// The start time alone, "3:25 PM", in `calendar`'s zone and locale.
