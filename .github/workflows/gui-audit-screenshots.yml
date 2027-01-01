@@ -1,9 +1,22 @@
 # GUI audit screenshots (audit branch only)
 #
-# Runs GUIAuditScreenshotTests on iOS Simulators (a standard iPhone, the
-# smallest iPhone the runtime offers, and an iPad) and commits the PNGs to
-# the `claude/gui-audit-shots` branch so they can be reviewed without
-# downloading artifacts.
+# Runs GUIAuditScreenshotTests on iOS Simulators (a standard iPhone twice
+# over, the smallest iPhone the runtime offers, and an iPad) and commits the
+# PNGs to the `claude/revamp-shots-out` branch, a folder a slot, so they can
+# be reviewed without downloading artifacts.
+#
+# Every test function of GUIAuditScreenshotTests is in at least one slot's
+# `only` list; the lists are split so no slot captures for much over 40
+# minutes:
+#   iphone        the live tour in light, Home, Search and leagues, the
+#                 fixture Home, player sheets in dark
+#   iphone-b      onboarding, the empty Home, the live tour in dark, the text
+#                 size, contrast, transparency and palette variants, the
+#                 soccer photo sources
+#   iphone-small  Home and Search only: the fixture Home, many teams, Home,
+#                 Search and leagues
+#   ipad          the live tour in light, Home, the fixture Home, player
+#                 sheets in light, Search and leagues
 
 name: GUI Audit Screenshots
 
@@ -11,7 +24,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - 'claude/search-leagues-shots'
+      - 'claude/revamp-shots'
 
 permissions:
   contents: write
@@ -26,13 +39,16 @@ jobs:
         include:
           - slot: iphone
             prefer: 'iPhone 17 Pro|iPhone 17|iPhone 16 Pro'
-            only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test14_SearchAndLeagues -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test11_HomeRedesign'
+            only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test03_LiveTourLight -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test07_FixtureHomeMidSeason -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test11_HomeRedesign -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test12_PlayerSheetsDark -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test14_SearchAndLeagues'
+          - slot: iphone-b
+            prefer: 'iPhone 17 Pro|iPhone 17|iPhone 16 Pro'
+            only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test01_Onboarding -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test02_EmptyState -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test04_LiveTourDark -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test05_DynamicTypeAX3 -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test06_DynamicTypeXS -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test09_Accessibility -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test10_ThemePalette -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test13_SoccerPhotos'
           - slot: iphone-small
             prefer: 'iPhone 17e|iPhone 16e|iPhone SE|iPhone 13 mini|iPhone 16'
-            only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test14_SearchAndLeagues'
+            only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test07_FixtureHomeMidSeason -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test08_ManyTeamsOverflow -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test11_HomeRedesign -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test14_SearchAndLeagues'
           - slot: ipad
             prefer: 'iPad Pro 13-inch|iPad Pro 11-inch|iPad Air 13-inch|iPad Air 11-inch|iPad'
-            only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test14_SearchAndLeagues -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test11_HomeRedesign'
+            only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test03_LiveTourLight -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test07_FixtureHomeMidSeason -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test11_HomeRedesign -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test12_PlayerSheetsLight -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test14_SearchAndLeagues'
     steps:
       - uses: actions/checkout@v4
 
@@ -162,7 +178,7 @@ jobs:
         with:
           path: shots
           pattern: shots-*
-      - name: Commit to claude/leagues-shots-out
+      - name: Commit to claude/revamp-shots-out
         shell: bash
         run: |
           set -euo pipefail
@@ -174,8 +190,8 @@ jobs:
           done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -q -b claude/leagues-shots-out
+          git checkout -q -b claude/revamp-shots-out
           git add -A
           git commit -qm "GUI audit screenshots for ${GITHUB_SHA::7} (run ${GITHUB_RUN_ID})"
           git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          git push -f origin claude/leagues-shots-out
+          git push -f origin claude/revamp-shots-out

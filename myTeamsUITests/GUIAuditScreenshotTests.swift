@@ -8,17 +8,35 @@
 //  (TEST_RUNNER_AUDIT_SHOTS=1 via xcodebuild). Nothing here asserts; a
 //  screen that can't be reached is skipped and logged in `_missed.txt`.
 //
+//  The pages are walked a step at a time, a shot a step, until they stop
+//  moving. What is on screen is read from one snapshot of the app a step
+//  (`scan`), rather than a query an element, and tapped where the
+//  snapshot found it.
+//
 
 import XCTest
 
 final class GUIAuditScreenshotTests: XCTestCase {
 
-    static let bundledTeams = [
+    /// The four bundled teams, as `TeamRef.id`s, in bar order.
+    static let bundledIDs = [
         "basketball/mens-college-basketball:2305",
         "football/nfl:12",
         "baseball/mlb:7",
         "soccer/usa.1:186",
-    ].joined(separator: ",")
+    ]
+
+    static let bundledTeams = bundledIDs.joined(separator: ",")
+
+    /// The bundled teams' short names, as their tabs and tiles read.
+    static let bundledNames = ["Jayhawks", "Chiefs", "Royals", "Sporting"]
+
+    /// The bundled teams in a file's name.
+    static let bundledSlugs = ["ku", "chiefs", "royals", "skc"]
+
+    /// Arsenal: a Premier League club, which no launch here follows but
+    /// the one that adds it.
+    static let arsenal = "soccer/eng.1:359"
 
     /// More favorites than the bar holds, so the overflow shows.
     static let manyTeams = [
@@ -32,14 +50,91 @@ final class GUIAuditScreenshotTests: XCTestCase {
         "football/college-football:2305",
     ].joined(separator: ",")
 
+    /// What a finished game's card or row says of its result
+    /// (`Game.accessibilitySummary`).
+    static let finalWords = ["Win, ", "Loss, ", "Draw, ", "Tie, "]
+
     enum TypeSize: String {
         case large = "UICTContentSizeCategoryL"
         case accessibility3 = "UICTContentSizeCategoryAccessibilityXL"
         case extraSmall = "UICTContentSizeCategoryXS"
     }
 
+    /// What a team's page offers on the way down it, in page order.
+    private enum TeamStage: String, CaseIterable {
+        case finalGame = "finished game"
+        case fullSchedule = "full schedule"
+        case standings = "full standings"
+        case leagueLeaders = "league leaders"
+        case leaderPlayer = "player from the leaders"
+        case news = "news article"
+        case rosterPlayer = "player from the roster"
+    }
+
+    /// One element of the screen, as a snapshot found it.
+    private struct Found {
+        let identifier: String
+        let label: String
+        let value: String
+        let frame: CGRect
+        let isSelected: Bool
+    }
+
+    /// Everything on screen that has an identifier, from one snapshot of
+    /// the app, and a fingerprint of where every element is: two scans
+    /// with the same fingerprint mean nothing moved between them.
+    private struct Scan {
+        var found: [Found] = []
+        var signature = 0
+        var screen = CGRect.zero
+        /// False when the app gave no snapshot.
+        var isValid = false
+
+        /// Whether `frame`'s centre is clear of the bars: in the middle
+        /// three quarters of the screen's height, and on it from side to
+        /// side. What is there can be tapped at its centre.
+        func inBand(_ frame: CGRect) -> Bool {
+            guard screen.height > 0, screen.width > 0, frame.width > 0, frame.height > 0 else { return false }
+            let top = screen.minY + screen.height * 0.12
+            let bottom = screen.minY + screen.height * 0.86
+            let leading = screen.minX + screen.width * 0.04
+            let trailing = screen.maxX - screen.width * 0.04
+            return frame.midY > top && frame.midY < bottom && frame.midX > leading && frame.midX < trailing
+        }
+
+        /// The first element with `identifier`, wherever it is.
+        func first(_ identifier: String) -> Found? {
+            found.first { $0.identifier == identifier }
+        }
+
+        /// Every element whose identifier starts with `prefix`.
+        func all(prefix: String) -> [Found] {
+            found.filter { $0.identifier.hasPrefix(prefix) }
+        }
+
+        /// The first element clear of the bars with one of `identifiers`.
+        func target(_ identifiers: [String]) -> Found? {
+            found.first { identifiers.contains($0.identifier) && inBand($0.frame) }
+        }
+
+        /// The first element clear of the bars whose identifier starts
+        /// with `prefix` and, with `words`, whose label has one of them.
+        func target(prefix: String, words: [String] = []) -> Found? {
+            found.first { item in
+                item.identifier.hasPrefix(prefix)
+                    && inBand(item.frame)
+                    && (words.isEmpty || words.contains { item.label.contains($0) })
+            }
+        }
+    }
+
     private var run = "run"
     private var counter = 0
+
+    /// Set when a sheet wouldn't close: what is on screen is no longer what
+    /// the tour thinks it is, so it taps and scrolls nothing more until the
+    /// app is launched again.
+    private var stuck = false
 
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -50,36 +145,82 @@ final class GUIAuditScreenshotTests: XCTestCase {
 
     // MARK: Runs (alphabetical = execution order)
 
+    /// Onboarding from its first page to its last step: the three
+    /// walkthrough pages, the theme step, Pick Your Teams (following no
+    /// team, so the flow reaches it), and the empty Home it ends on.
     @MainActor
     func test01_Onboarding() {
         for dark in [false, true] {
             run = "01-onboarding-\(dark ? "dark" : "light")"
             counter = 0
-            let app = launch(dark: dark, environment: ["MYTEAMS_ONBOARDING": "1"])
+            let app = launch(dark: dark, favorites: "none", environment: ["MYTEAMS_ONBOARDING": "1"])
             let skip = app.buttons["onboarding.walkthrough.skip"]
-            guard skip.waitForExistence(timeout: 15) else { miss("walkthrough"); app.terminate(); continue }
+            guard skip.waitForExistence(timeout: 15) else {
+                shot("walkthrough-never-appeared")
+                miss("walkthrough")
+                app.terminate()
+                continue
+            }
             pause(1.5)
             shot("walkthrough-page1")
             let next = app.buttons["onboarding.walkthrough.next"]
-            if next.exists { next.tap(); pause(1.2); shot("walkthrough-page2") }
-            if next.exists { next.tap(); pause(1.2); shot("walkthrough-page3") }
+            for page in 2...3 {
+                guard next.exists, next.isHittable else { miss("walkthrough page \(page)"); break }
+                next.tap()
+                pause(1.2)
+                shot("walkthrough-page\(page)")
+            }
             let getStarted = app.buttons["onboarding.walkthrough.getStarted"]
-            if getStarted.waitForExistence(timeout: 3) { getStarted.tap() } else if skip.exists { skip.tap() }
-            if app.buttons["onboarding.theme.continue"].waitForExistence(timeout: 8) {
-                pause(1.5)
-                shot("theme-step")
-                app.swipeUp(); pause(1)
-                shot("theme-step-scrolled")
-                app.buttons["onboarding.theme.skip"].tapIfExists()
-                pause(1.5)
-                shot("after-onboarding")
-            } else {
+            if getStarted.waitForExistence(timeout: 3), getStarted.isHittable {
+                getStarted.tap()
+            } else if skip.exists, skip.isHittable {
+                skip.tap()
+            }
+
+            let themeContinue = app.buttons["onboarding.theme.continue"]
+            guard themeContinue.waitForExistence(timeout: 8) else {
+                shot("theme-step-never-appeared")
                 miss("theme step")
+                app.terminate()
+                continue
+            }
+            pause(1.5)
+            shot("theme-step")
+            walk(app, "theme-step-scroll", steps: 2)
+            if themeContinue.exists, themeContinue.isHittable {
+                themeContinue.tap()
+            } else {
+                app.buttons["onboarding.theme.skip"].tapIfExists()
+            }
+            dismissAlerts(app)
+
+            let teamsDone = app.buttons["onboarding.teams.done"]
+            if teamsDone.waitForExistence(timeout: 8) {
+                pause(1.5)
+                shot("teams-step")
+                walk(app, "teams-step-scroll", steps: 1)
+                let teamsSkip = app.buttons["onboarding.teams.skip"]
+                if teamsSkip.exists, teamsSkip.isHittable {
+                    teamsSkip.tap()
+                } else {
+                    miss("teams step's Skip")
+                }
+            } else {
+                miss("teams step")
+            }
+
+            if app.buttons["home.addTeams"].waitForExistence(timeout: 8) {
+                pause(1.5)
+                shot("home-empty")
+            } else {
+                shot("after-onboarding")
+                miss("empty Home after onboarding")
             }
             app.terminate()
         }
     }
 
+    /// Home with no favorites, and the team browser its button opens.
     @MainActor
     func test02_EmptyState() {
         for dark in [false, true] {
@@ -87,13 +228,27 @@ final class GUIAuditScreenshotTests: XCTestCase {
             counter = 0
             let app = launch(dark: dark, favorites: "none")
             let add = app.buttons["home.addTeams"]
-            guard add.waitForExistence(timeout: 15) else { miss("empty home"); app.terminate(); continue }
+            guard add.waitForExistence(timeout: 15) else {
+                shot("home-empty-never-appeared")
+                miss("empty home")
+                app.terminate()
+                continue
+            }
             pause(2)
             shot("home-empty")
-            add.tap()
-            if app.buttons["teamBrowser.done"].waitForExistence(timeout: 8) {
+            let done = app.buttons["teamBrowser.done"]
+            // On a cold launch the screen can redraw under the first tap.
+            for _ in 0..<3 where !done.exists {
+                guard add.exists, add.isHittable else { break }
+                add.tap()
+                _ = done.waitForExistence(timeout: 5)
+            }
+            if done.exists {
                 pause(2)
                 shot("team-browser-first-run")
+                walk(app, "team-browser-first-run-scroll", steps: 1)
+            } else {
+                miss("team browser from the empty Home")
             }
             app.terminate()
         }
@@ -115,6 +270,9 @@ final class GUIAuditScreenshotTests: XCTestCase {
         typeTour(name: "06-xs", size: .extraSmall)
     }
 
+    /// Home on a fixed day of the Chiefs' fixture season, so This Week
+    /// holds the same games whenever it runs: the page top to bottom, and
+    /// tomorrow's game opened from its row.
     @MainActor
     func test07_FixtureHomeMidSeason() {
         for dark in [false, true] {
@@ -125,10 +283,16 @@ final class GUIAuditScreenshotTests: XCTestCase {
                 "MYTEAMS_HOME_NOW": "1790424000",
             ])
             guard waitForHome(app) else { app.terminate(); continue }
-            pause(3)
-            shot("home-midseason")
-            app.swipeUp(); pause(1.2); shot("home-midseason-scrolled")
-            app.swipeUp(); pause(1.2); shot("home-midseason-scrolled2")
+            pause(4)
+            shot("home-midseason-top")
+            // Sep 27's game (401872952), a row of This Week.
+            if let row = reach("home.upcoming.401872952", in: app, steps: 2) {
+                tap(row, in: app)
+                gameSheetTour(app, "home-midseason-game", steps: 2, wantsTimeline: false)
+            } else {
+                miss("This Week's row home.upcoming.401872952")
+            }
+            walk(app, "home-midseason-scroll", steps: 6)
             app.terminate()
         }
     }
@@ -139,17 +303,22 @@ final class GUIAuditScreenshotTests: XCTestCase {
         counter = 0
         let app = launch(dark: false, favorites: Self.manyTeams)
         guard waitForHome(app) else { app.terminate(); return }
-        pause(4)
+        pause(5)
         shot("home-many-teams")
-        let more = app.tabBars.buttons["More"]
-        if more.waitForExistence(timeout: 3) {
-            more.tap(); pause(2); shot("more-list")
+        let more = app.tabBars.buttons["More"].firstMatch
+        if more.waitForExistence(timeout: 3), more.isHittable {
+            more.tap()
+            pause(2)
+            shot("more-list")
         } else {
             shot("tabbar-no-more")
+            miss("More tab")
         }
         app.terminate()
     }
 
+    /// Increase Contrast (light) and Reduce Transparency (dark), stood in
+    /// by the app from the launch environment (`Theme.LaunchAccessibility`).
     @MainActor
     func test09_Accessibility() {
         let variants: [(String, [String: String], Bool)] = [
@@ -160,60 +329,68 @@ final class GUIAuditScreenshotTests: XCTestCase {
             run = "09-a11y-\(name)"
             counter = 0
             let app = launch(dark: dark, environment: env)
-            guard waitForHome(app) else { app.terminate(); continue }
-            pause(4)
-            shot("home")
-            if openTeam(app, index: 0) {
-                pause(4)
-                shot("team-page")
-                app.swipeUp(); pause(1.2); shot("team-page-scrolled")
+            if waitForHome(app) {
+                pause(5)
+                variantTour(app)
             }
             app.terminate()
         }
     }
 
-    /// Last: it changes the stored palette, then puts Classic back.
+    /// The Theme screen with a palette picked at a time (Classic last, so
+    /// the stored palette ends as it began), then the app in Graphite,
+    /// light and dark, asked for in the launch arguments.
     @MainActor
     func test10_ThemePalette() {
         run = "10-theme"
         counter = 0
-        let app = launch(dark: false)
-        guard waitForHome(app), openSettings(app) else { app.terminate(); return }
-        let themeRow = app.buttons["settings.theme"]
-        guard themeRow.waitForExistence(timeout: 5) else { miss("theme row"); app.terminate(); return }
-        themeRow.tap(); pause(1.5)
-        for palette in ["red", "graphite"] {
-            let tile = element("settings.theme.\(palette)", in: app)
-            for _ in 0..<4 where !(tile.exists && tile.isHittable) { app.swipeUp(); pause(0.5) }
-            guard tile.exists else { miss("tile \(palette)"); continue }
-            tile.tap(); pause(1.5)
-            shot("theme-settings-\(palette)")
-        }
-        app.buttons["settings.done"].tapIfExists()
-        if !app.buttons["settings.done"].exists { pause(1) } else { app.swipeDown() }
-        pause(1.5)
-        shot("home-graphite")
-        if openTeam(app, index: 1) { pause(4); shot("team-page-graphite") }
-        // Dark with the palette.
-        app.terminate()
-        let darkApp = launch(dark: true)
-        if waitForHome(darkApp) {
-            pause(3); shot("home-graphite-dark")
-            if openTeam(darkApp, index: 1) { pause(4); shot("team-page-graphite-dark") }
-            // Restore Classic.
-            if openSettings(darkApp) {
-                darkApp.buttons["settings.theme"].tapIfExists(); pause(1.5)
-                let classic = element("settings.theme.classic", in: darkApp)
-                for _ in 0..<4 where !(classic.exists && classic.isHittable) { darkApp.swipeDown(); pause(0.5) }
-                classic.tapIfExists()
+        // No palette in the arguments: the tiles have to be able to change it.
+        let app = launch(dark: false, theme: nil)
+        if waitForHome(app), openSettings(app) {
+            if let row = reach("settings.theme", in: app, steps: 4) {
+                tap(row, in: app)
+                if element("settings.theme.current", in: app).waitForExistence(timeout: 5) {
+                    pause(1.2)
+                    shot("settings-theme")
+                    for palette in ["red", "graphite", "classic"] {
+                        // Classic leads the grid, back up it from Graphite.
+                        let upward = palette == "classic"
+                        guard let tile = reach("settings.theme.\(palette)", upward: upward, in: app, steps: 6) else {
+                            miss("theme tile \(palette)")
+                            continue
+                        }
+                        tap(tile, in: app)
+                        pause(1.5)
+                        // iOS confirms a change of app icon with an alert.
+                        dismissAlerts(app)
+                        shot("settings-theme-\(palette)")
+                    }
+                } else {
+                    miss("theme screen")
+                }
+            } else {
+                miss("settings row settings.theme")
             }
         }
-        darkApp.terminate()
+        app.terminate()
+
+        for dark in [false, true] {
+            run = "10-graphite-\(dark ? "dark" : "light")"
+            counter = 0
+            let graphite = launch(dark: dark, theme: "graphite")
+            if waitForHome(graphite) {
+                pause(5)
+                variantTour(graphite)
+            }
+            graphite.terminate()
+        }
     }
 
-    /// The redesigned Home: the hero, each section, the week strip's days,
-    /// Customize Home, and a team card opening its tab; live data in both
-    /// appearances, then the fixture-pinned mid-season week.
+    /// Home with the four bundled favorites, on live data: the hero for
+    /// each favorite by its chip, the hero's game, the bar once the hero
+    /// has collapsed, the page to its foot a step at a time, Around Your
+    /// Leagues' scope menu, This Week and a league's whole list, a story,
+    /// Customize Home, and a My Teams tile opening its team.
     @MainActor
     func test11_HomeRedesign() {
         for dark in [false, true] {
@@ -222,392 +399,959 @@ final class GUIAuditScreenshotTests: XCTestCase {
             let app = launch(dark: dark)
             guard waitForHome(app) else { app.terminate(); continue }
             pause(6)
-            shot("top")
-            for i in 1...6 { app.swipeUp(); pause(1.2); shot("scroll\(i)") }
-            // Customize Home, at the foot.
-            let customize = app.buttons["home.customize"]
-            for _ in 0..<3 where !(customize.exists && customize.isHittable) { app.swipeUp(); pause(0.6) }
-            if customize.exists && customize.isHittable {
-                customize.tap(); pause(1.5); shot("customize")
-                app.buttons["home.customize.done"].tapIfExists(); pause(1)
-            } else { miss("customize") }
-            for _ in 0..<8 { app.swipeDown() }
-            pause(1)
-            // Another day in the strip.
-            let days = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home.week.day."))
-            if days.count > 4 {
-                let day = days.element(boundBy: 4)
-                if day.isHittable { day.tap(); pause(1.5); shot("week-day") }
-            }
-            // A team card opens its tab.
-            let card = app.descendants(matching: .any)["home.myTeams.football/nfl:12"].firstMatch
-            if card.waitForExistence(timeout: 5), card.isHittable {
-                card.tap(); pause(4); shot("team-from-card")
-            } else { miss("my teams card") }
-            app.terminate()
-        }
+            let chips = Array(zip(Self.bundledSlugs, Self.bundledIDs))
+            let sawLeagues = homeTour(app, chips: chips, extras: true)
 
-        run = "11-home-fixtures"
-        counter = 0
-        let app = launch(dark: false, favorites: "football/nfl:12", environment: [
-            "MYTEAMS_FIXTURES_DIR": fixturesPath,
-            "MYTEAMS_HOME_NOW": "1790424000",
-        ])
-        if waitForHome(app) {
-            pause(4)
-            shot("midseason-top")
-            app.swipeUp(); pause(1.2); shot("midseason-scroll1")
-            app.swipeUp(); pause(1.2); shot("midseason-scroll2")
+            // A team tile opens its tab.
+            if let tile = reach("home.myTeams.football/nfl:12", upward: true, in: app, steps: 10) {
+                tap(tile, in: app)
+                if element("teamPage.header", in: app).waitForExistence(timeout: 8) {
+                    pause(4)
+                    shot("team-from-tile")
+                } else {
+                    miss("team page from its My Teams tile")
+                }
+            } else {
+                miss("home.myTeams.football/nfl:12")
+            }
+            app.terminate()
+
+            if !sawLeagues {
+                leaguesThisWeek(dark: dark, favorites: Self.bundledTeams)
+            }
         }
-        app.terminate()
     }
 
-    /// Player sheets across sports (soccer first), each scrolled through,
-    /// and a game sheet's header, for the player-sheet audit.
-    /// Sporting KC's roster and player sheets with each soccer photo source:
-    /// FotMob on (experimental), then the default (TheSportsDB only).
+    /// Player sheets, top to bottom, two players a team: the first card of
+    /// the roster and one further along it.
+    @MainActor
+    func test12_PlayerSheetsLight() { playerSheets(dark: false) }
+
+    @MainActor
+    func test12_PlayerSheetsDark() { playerSheets(dark: true) }
+
+    /// Sporting KC's roster and a player sheet with each soccer photo
+    /// source: FotMob on (experimental), then the default (TheSportsDB
+    /// only).
     @MainActor
     func test13_SoccerPhotos() {
         for (name, fotmob) in [("fotmob", true), ("default", false)] {
             run = "13-soccer-\(name)"
             counter = 0
-            XCUIDevice.shared.appearance = .light
-            let app = XCUIApplication()
-            app.launchEnvironment["MYTEAMS_FAVORITES"] = "soccer/usa.1:186"
             // Booleans in the argument domain as plist values: a bare "YES" is a
             // string, which a Bool @AppStorage ignores.
-            app.launchArguments += ["-settings.appearance", "light", "-settings.fotmob.enabled", fotmob ? "<true/>" : "<false/>"]
-            app.launch()
+            let app = launch(
+                dark: false,
+                favorites: "soccer/usa.1:186",
+                arguments: ["-settings.fotmob.enabled", fotmob ? "<true/>" : "<false/>"]
+            )
             guard waitForHome(app) else { app.terminate(); continue }
             pause(2)
-            guard openTeam(app, index: 0) else { app.terminate(); continue }
+            guard openTeam(app, index: 3) else { app.terminate(); continue }
             pause(8)
             shot("team-top")
-            let players = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "roster.player"))
-            if players.firstMatch.waitForExistence(timeout: 10) {
-                // The roster carousel scrolled across, photos loading in.
-                for i in 1...3 {
-                    let visible = players.allElementsBoundByIndex.filter { $0.isHittable }
-                    guard let card = visible.last else { break }
-                    card.swipeLeft(); pause(3); shot("roster\(i)")
-                }
-                let hittable = players.allElementsBoundByIndex.filter { $0.isHittable }
-                if let first = hittable.first {
-                    first.tap()
-                    if app.buttons["playerDetail.close"].waitForExistence(timeout: 8) {
-                        pause(5); shot("player")
-                        app.buttons["playerDetail.close"].tapIfExists(); pause(1)
-                    }
-                }
-            } else { miss("soccer roster") }
-            app.terminate()
-        }
-    }
-
-    @MainActor
-    func test12_PlayerSheets() {
-        for dark in [false, true] {
-            run = "12-players-\(dark ? "dark" : "light")"
-            counter = 0
-            let app = launch(dark: dark)
-            guard waitForHome(app) else { app.terminate(); continue }
+            guard let first = reachRoster(app) else {
+                shot("roster-not-found")
+                miss("soccer roster")
+                app.terminate()
+                continue
+            }
+            // The roster's rail scrolled across, photos loading in.
             pause(3)
-            for index in [3, 1, 2] {
-                app.terminate(); app.launch()
-                _ = waitForHome(app)
-                pause(2)
-                guard openTeam(app, index: index) else { continue }
-                pause(5)
-                let players = app.descendants(matching: .any)
-                    .matching(NSPredicate(format: "identifier BEGINSWITH %@", "roster.player"))
-                guard players.firstMatch.waitForExistence(timeout: 10) else { miss("team\(index) roster"); continue }
-                // The first two players with a sheet each.
-                for n in 0..<2 {
-                    let hittable = players.allElementsBoundByIndex.filter { $0.isHittable }
-                    guard hittable.count > n else { break }
-                    hittable[n].tap()
-                    let close = app.buttons["playerDetail.close"]
-                    guard close.waitForExistence(timeout: 8) else { miss("team\(index) player \(n)"); continue }
-                    pause(4)
-                    shot("team\(index)-player\(n)-top")
-                    for i in 1...3 { app.swipeUp(); pause(1.2); shot("team\(index)-player\(n)-scroll\(i)") }
-                    close.tapIfExists(); pause(1.5)
-                }
-                if !dark, let game = firstHittable("schedule.game", in: app, swipes: 4) {
-                    game.tap()
-                    if app.buttons["gameDetail.close"].waitForExistence(timeout: 8) {
-                        pause(3); shot("team\(index)-game-sheet")
-                        app.swipeUp(); pause(1.2); shot("team\(index)-game-sheet-scrolled")
-                        app.buttons["gameDetail.close"].tapIfExists(); pause(1)
-                    }
-                }
+            shot("roster1")
+            for index in 2...4 {
+                slideRail(app, at: first.frame.midY)
+                pause(3)
+                shot("roster\(index)")
+            }
+            if let card = scan(app).target(prefix: "roster.player.") {
+                tap(card, in: app)
+                sheetTour(app, close: "playerDetail.close", label: "player", settle: 5, steps: 2)
+            } else {
+                miss("soccer player card")
             }
             app.terminate()
         }
     }
 
-    // MARK: Tours
-
-    @MainActor
-    private func liveTour(dark: Bool) {
-        run = dark ? "04-live-dark" : "03-live-light"
-        counter = 0
-        let app = launch(dark: dark)
-        guard waitForHome(app) else { app.terminate(); return }
-        pause(5)
-        shot("home")
-        for i in 1...4 { app.swipeUp(); pause(1.2); shot("home-scroll\(i)") }
-        for _ in 0..<5 { app.swipeDown() }
-
-        // A Home news story.
-        let row = app.buttons["home.news.row"].firstMatch
-        if row.exists && row.isHittable {
-            row.tap(); pause(3); shot("home-news-detail")
-            dismissSheet(app)
-        }
-
-        // Each bundled team's page, scrolled to its end.
-        for index in 0..<4 {
-            app.terminate()
-            app.launch()
-            _ = waitForHome(app)
-            pause(2)
-            guard openTeam(app, index: index) else { continue }
-            pause(5)
-            shot("team\(index + 1)-top")
-            for i in 1...7 { app.swipeUp(); pause(1.0); shot("team\(index + 1)-scroll\(i)") }
-            for _ in 0..<9 { app.swipeDown() }
-            pause(0.8)
-            if index == 0 || index == 1 {
-                playerSheet(app, team: index + 1)
-                gameSheet(app, team: index + 1)
-                leadersSheet(app, team: index + 1)
-                newsSheet(app, team: index + 1)
-                for _ in 0..<9 { app.swipeDown() }
-            }
-        }
-
-        // Settings and everything under it.
-        if openSettings(app) {
-            pause(1.5)
-            shot("settings")
-            app.swipeUp(); pause(1); shot("settings-scrolled")
-            app.swipeDown(); app.swipeDown()
-            for (id, name) in [("settings.theme", "theme"), ("settings.alerts", "alerts"), ("settings.teams", "teams"), ("settings.advanced", "advanced")] {
-                let button = app.buttons[id]
-                for _ in 0..<3 where !(button.exists && button.isHittable) { app.swipeUp(); pause(0.4) }
-                guard button.exists else { miss("settings row \(id)"); continue }
-                button.tap(); pause(2)
-                shot("settings-\(name)")
-                app.swipeUp(); pause(1); shot("settings-\(name)-scrolled")
-                backOrClose(app)
-                pause(1)
-                for _ in 0..<2 { app.swipeDown() }
-            }
-            // Team browser from Settings.
-            let addTeams = app.buttons["settings.addTeams"]
-            for _ in 0..<3 where !(addTeams.exists && addTeams.isHittable) { app.swipeUp(); pause(0.4) }
-            if addTeams.exists {
-                addTeams.tap()
-                if app.buttons["teamBrowser.done"].waitForExistence(timeout: 8) {
-                    pause(1.5)
-                    shot("browser")
-                    let sport = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "teamBrowser.sport.")).element(boundBy: 1)
-                    if sport.waitForExistence(timeout: 5) {
-                        sport.tap(); pause(2); shot("browser-sport")
-                        let league = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "teamBrowser.league.")).firstMatch
-                        if league.waitForExistence(timeout: 5) {
-                            league.tap(); pause(4); shot("browser-league")
-                            app.swipeUp(); pause(1); shot("browser-league-scrolled")
-                            app.navigationBars.buttons.element(boundBy: 0).tapIfExists(); pause(1)
-                        }
-                        app.navigationBars.buttons.element(boundBy: 0).tapIfExists(); pause(1)
-                    }
-                    let search = app.searchFields.firstMatch
-                    if search.waitForExistence(timeout: 3) {
-                        search.tap(); search.typeText("Lakers"); pause(4)
-                        shot("browser-search")
-                        app.buttons["Cancel"].tapIfExists(); pause(1)
-                    }
-                    let edit = app.buttons["Edit"]
-                    if edit.exists { edit.tap(); pause(1.5); shot("browser-edit"); app.buttons["Done"].firstMatch.tapIfExists() }
-                }
-            }
-        }
-        app.terminate()
-    }
-
-    @MainActor
-    private func typeTour(name: String, size: TypeSize) {
-        for dark in [false] {
-            run = "\(name)-\(dark ? "dark" : "light")"
-            counter = 0
-            let app = launch(dark: dark, typeSize: size)
-            guard waitForHome(app) else { app.terminate(); continue }
-            pause(5)
-            shot("home")
-            app.swipeUp(); pause(1.2); shot("home-scroll1")
-            app.swipeUp(); pause(1.2); shot("home-scroll2")
-            app.terminate()
-            app.launch()
-            _ = waitForHome(app)
-            pause(2)
-            if openTeam(app, index: 1) {
-                pause(5)
-                shot("team-top")
-                for i in 1...5 { app.swipeUp(); pause(1); shot("team-scroll\(i)") }
-                for _ in 0..<7 { app.swipeDown() }
-                playerSheet(app, team: 2)
-                gameSheet(app, team: 2)
-            }
-            if openSettings(app) {
-                pause(1.5); shot("settings")
-                app.swipeUp(); pause(1); shot("settings-scrolled")
-                let theme = app.buttons["settings.theme"]
-                for _ in 0..<3 where !(theme.exists && theme.isHittable) { app.swipeDown(); pause(0.4) }
-                if theme.exists { theme.tap(); pause(1.5); shot("settings-theme") }
-            }
-            app.terminate()
-        }
-    }
-
-    // MARK: Sheets
-
-    @MainActor
-    private func playerSheet(_ app: XCUIApplication, team: Int) {
-        guard let player = firstHittable("roster.player", in: app, swipes: 5) else { miss("team\(team) roster"); return }
-        player.tap()
-        let close = app.buttons["playerDetail.close"]
-        guard close.waitForExistence(timeout: 8) else { miss("team\(team) player sheet"); return }
-        pause(3)
-        shot("team\(team)-player")
-        app.swipeUp(); pause(1); shot("team\(team)-player-scrolled")
-        // The sheet's sections, if it has a picker.
-        let picker = element("playerDetail.section", in: app)
-        if picker.exists {
-            let segments = picker.buttons
-            for i in stride(from: 1, to: min(segments.count, 4), by: 1) {
-                segments.element(boundBy: i).tapIfExists(); pause(2)
-                shot("team\(team)-player-section\(i)")
-            }
-        }
-        close.tapIfExists()
-        pause(1)
-        for _ in 0..<6 { app.swipeDown() }
-    }
-
-    @MainActor
-    private func gameSheet(_ app: XCUIApplication, team: Int) {
-        guard let game = firstHittable("schedule.game", in: app, swipes: 6) else { miss("team\(team) schedule"); return }
-        shot("team\(team)-schedule-cards")
-        game.tap()
-        let close = app.buttons["gameDetail.close"]
-        guard close.waitForExistence(timeout: 8) else { miss("team\(team) game sheet"); return }
-        pause(3)
-        shot("team\(team)-game-medium")
-        // Drag the sheet to large, then scroll its content.
-        let top = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        top.press(forDuration: 0.1, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
-        pause(1.5)
-        shot("team\(team)-game-large")
-        for i in 1...4 { app.swipeUp(); pause(1); shot("team\(team)-game-scroll\(i)") }
-        let timeline = element("gameDetail.timeline.toggle", in: app)
-        if timeline.exists && timeline.isHittable { timeline.tap(); pause(1.5); shot("team\(team)-game-timeline") }
-        close.tapIfExists()
-        pause(1)
-        for _ in 0..<6 { app.swipeDown() }
-    }
-
-    @MainActor
-    private func leadersSheet(_ app: XCUIApplication, team: Int) {
-        guard let leaders = firstHittable("leaders.league", in: app, swipes: 7) else { miss("team\(team) leaders button"); return }
-        leaders.tap()
-        let close = app.buttons["leagueLeaders.close"]
-        guard close.waitForExistence(timeout: 8) else { miss("team\(team) leaders sheet"); return }
-        pause(3)
-        shot("team\(team)-league-leaders")
-        app.swipeUp(); pause(1); shot("team\(team)-league-leaders-scrolled")
-        close.tapIfExists()
-        pause(1)
-        for _ in 0..<8 { app.swipeDown() }
-    }
-
-    @MainActor
-    private func newsSheet(_ app: XCUIApplication, team: Int) {
-        guard let article = firstHittable("news.article", in: app, swipes: 12) else { miss("team\(team) news"); return }
-        article.tap()
-        pause(4)
-        shot("team\(team)-news-detail")
-        dismissSheet(app)
-    }
-
-    // MARK: Helpers
-
-    /// The Search tab (any team, followed or not, and its page) and Home's
-    /// Around Your Leagues section with an English Premier League favorite,
-    /// its scope switch and its settings in Customize Home.
+    /// The Search tab (its root, results for "Arsenal", and the page of a
+    /// team nobody follows), then Home with an English Premier League
+    /// favorite beside the bundled four: its chip, Around Your Leagues and
+    /// its settings in Customize Home.
     @MainActor
     func test14_SearchAndLeagues() {
         for dark in [false, true] {
             run = "14-search-\(dark ? "dark" : "light")"
             counter = 0
             let app = launch(dark: dark)
-            guard waitForHome(app) else { app.terminate(); continue }
-            pause(3)
-            let tab = app.tabBars.buttons["Search"].exists
-                ? app.tabBars.buttons["Search"]
-                : app.descendants(matching: .any)["search.tab"].firstMatch
-            guard tab.waitForExistence(timeout: 5) else { miss("search tab"); app.terminate(); continue }
-            tab.tap(); pause(2.5)
-            shot("root")
-            let field = app.searchFields.firstMatch
-            if field.waitForExistence(timeout: 5) {
-                field.tap(); pause(0.8)
-                field.typeText("Arsenal"); pause(4)
-                shot("results")
-                let result = app.descendants(matching: .any)
-                    .matching(NSPredicate(format: "identifier BEGINSWITH %@", "search.result.")).firstMatch
-                if result.waitForExistence(timeout: 10) {
-                    result.tap(); pause(6)
-                    shot("team-page")
-                    app.swipeUp(); pause(1.5); shot("team-page-scroll1")
-                    app.swipeUp(); pause(1.5); shot("team-page-scroll2")
-                } else { miss("search result") }
-            } else { miss("search field") }
+            if waitForHome(app) {
+                pause(3)
+                searchTour(app)
+            }
             app.terminate()
         }
 
         for dark in [false, true] {
             run = "14-leagues-\(dark ? "dark" : "light")"
             counter = 0
-            let app = launch(dark: dark, favorites: Self.bundledTeams + ",soccer/eng.1:359")
-            guard waitForHome(app) else { app.terminate(); continue }
-            pause(6)
-            let section = app.descendants(matching: .any)["home.section.leagues"].firstMatch
-            for _ in 0..<8 where !(section.exists && section.isHittable) { app.swipeUp(); pause(0.8) }
-            if section.exists {
-                pause(2); shot("today")
-                app.swipeUp(); pause(1.2); shot("today-scroll1")
-                app.swipeUp(); pause(1.2); shot("today-scroll2")
-                for _ in 0..<2 { app.swipeDown(); pause(0.6) }
-                let week = app.buttons["This Week"].firstMatch
-                if week.waitForExistence(timeout: 3), week.isHittable {
-                    week.tap(); pause(4); shot("week")
-                    app.swipeUp(); pause(1.2); shot("week-scroll1")
-                } else { miss("scope picker") }
-            } else { miss("leagues section") }
-            let customize = app.buttons["home.customize"]
-            for _ in 0..<12 where !(customize.exists && customize.isHittable) { app.swipeUp(); pause(0.6) }
-            if customize.exists && customize.isHittable {
-                customize.tap(); pause(1.5); shot("customize")
-                app.swipeUp(); pause(1); shot("customize-scroll1")
-                app.swipeUp(); pause(1); shot("customize-scroll2")
-                app.buttons["home.customize.done"].tapIfExists(); pause(1)
-            } else { miss("customize") }
+            let favorites = Self.bundledTeams + "," + Self.arsenal
+            let app = launch(dark: dark, favorites: favorites)
+            var sawLeagues = true
+            if waitForHome(app) {
+                pause(6)
+                sawLeagues = homeTour(app, chips: [("arsenal", Self.arsenal)], extras: false)
+            }
             app.terminate()
+            if !sawLeagues {
+                leaguesThisWeek(dark: dark, favorites: favorites)
+            }
         }
     }
+
+    // MARK: Tours
+
+    /// Each bundled team's page from its hero to its roster, with every
+    /// sheet it opens, then Settings and everything under it. Home in
+    /// depth is `test11_HomeRedesign`'s.
+    @MainActor
+    private func liveTour(dark: Bool) {
+        // A run a part, so each run's count stays in two digits and the
+        // files sort in the order they were taken.
+        let tour = dark ? "04-live-dark" : "03-live-light"
+        run = "\(tour)-0-home"
+        counter = 0
+        let app = launch(dark: dark)
+        guard waitForHome(app) else { app.terminate(); return }
+        pause(5)
+        shot("home-top")
+
+        for index in Self.bundledIDs.indices {
+            run = "\(tour)-\(index + 1)-\(Self.bundledSlugs[index])"
+            counter = 0
+            // From a fresh launch each time: on Home, at its top, with the
+            // tab bar whole (scrolling a page minimizes it).
+            if index > 0 {
+                relaunch(app)
+                guard waitForHome(app) else { continue }
+            }
+            pause(2)
+            guard openTeam(app, index: index) else { continue }
+            pause(5)
+            teamTour(app, team: index + 1)
+        }
+
+        run = "\(tour)-5-settings"
+        counter = 0
+        relaunch(app)
+        if waitForHome(app) {
+            pause(2)
+            settingsTour(app)
+        }
+        app.terminate()
+    }
+
+    @MainActor
+    private func typeTour(name: String, size: TypeSize) {
+        run = "\(name)-light"
+        counter = 0
+        let app = launch(dark: false, typeSize: size)
+        guard waitForHome(app) else { app.terminate(); return }
+        pause(5)
+        variantTour(app)
+
+        // Settings' list at this size.
+        relaunch(app)
+        if waitForHome(app), openSettings(app) {
+            pause(1.5)
+            shot("settings-top")
+            walk(app, "settings-scroll", steps: 2)
+        }
+        app.terminate()
+    }
+
+    /// The short tour each variant (text size, contrast, transparency,
+    /// palette) gets: Home and a step down it, then the Chiefs' page and a
+    /// step down it, a game sheet and a player sheet.
+    @MainActor
+    private func variantTour(_ app: XCUIApplication) {
+        shot("home-top")
+        walk(app, "home-scroll", steps: 1)
+
+        relaunch(app)
+        guard waitForHome(app) else { return }
+        pause(2)
+        guard openTeam(app, index: 1) else { return }
+        pause(5)
+        shot("team-top")
+
+        // A game: the next one, from the hero's chip, or else a card of
+        // the schedule on the way down.
+        var needsGame = true
+        let chip = element("team.hero.chip", in: app)
+        if chip.waitForExistence(timeout: 2), chip.isHittable {
+            chip.tap()
+            gameSheetTour(app, "game", steps: 1, wantsTimeline: false)
+            needsGame = false
+        }
+
+        // A player: the team's leader, or else the roster's first card.
+        var needsPlayer = true
+        var triedLeader = false
+        var view = scan(app)
+        var step = 0
+        while step < 14, needsGame || needsPlayer {
+            if needsGame, let card = view.target(prefix: "schedule.game.") {
+                needsGame = false
+                tap(card, in: app)
+                gameSheetTour(app, "game", steps: 1, wantsTimeline: false)
+                view = scan(app)
+            }
+            if needsPlayer {
+                let leader = triedLeader ? nil : view.target(prefix: "leaders.card.")
+                if let card = leader ?? view.target(prefix: "roster.player.") {
+                    tap(card, in: app)
+                    let opened = sheetTour(app, close: "playerDetail.close", label: "player", settle: 4, steps: 1)
+                    if opened || leader == nil {
+                        needsPlayer = false
+                    } else {
+                        // A leader the roster doesn't list opens no sheet.
+                        triedLeader = true
+                    }
+                    view = scan(app)
+                }
+            }
+            guard needsGame || needsPlayer, let next = advance(app, from: view) else { break }
+            step += 1
+            if step == 1 { shot("team-scroll1") }
+            view = next
+        }
+        if step == 0 {
+            walk(app, "team-scroll", steps: 1)
+        }
+        if needsGame { miss("a game sheet") }
+        if needsPlayer { miss("a player sheet") }
+    }
+
+    /// Home, top to bottom. `chips` are the favorites whose chip is tapped
+    /// for the hero; `extras` adds the hero's game and a story. Whether
+    /// Around Your Leagues was on the page (it isn't drawn on a day none
+    /// of the leagues has a game).
+    @MainActor
+    private func homeTour(_ app: XCUIApplication, chips: [(String, String)], extras: Bool) -> Bool {
+        shot("home-top")
+
+        // The favorite the hero opened on: the one with the most pressing
+        // game, whose page the rest of the tour is taken on.
+        let opening = scan(app).found.first { $0.identifier.hasPrefix("home.chip.") && $0.isSelected }?.identifier
+
+        // The hero, a favorite at a time, by its chip.
+        var tapped = 0
+        for (slug, id) in chips {
+            let chip = element("home.chip.\(id)", in: app)
+            if chip.waitForExistence(timeout: 2), !chip.isHittable,
+               let shown = scan(app).target(prefix: "home.chip.") {
+                // Past the end of the chips' rail: slid along to it.
+                slideRail(app, at: shown.frame.midY)
+                pause(0.8)
+            }
+            guard chip.exists, chip.isHittable else {
+                miss("hero chip \(slug) (home.chip.\(id))")
+                continue
+            }
+            chip.tap()
+            pause(1.5)
+            shot("home-chip-\(slug)")
+            tapped += 1
+        }
+        // Back on the page the hero opened on, or else the first favorite's.
+        if tapped > 0, let back = opening ?? Self.bundledIDs.first.map({ "home.chip.\($0)" }) {
+            let chip = element(back, in: app)
+            if chip.exists, !chip.isHittable, let shown = scan(app).target(prefix: "home.chip.") {
+                // Back along the rail, slid the other way.
+                slideRail(app, at: shown.frame.midY, back: true)
+                pause(0.8)
+            }
+            chip.tapIfExists()
+            pause(1.2)
+        }
+
+        if extras {
+            if let details = scan(app).target(["home.hero.details"]) {
+                tap(details, in: app)
+                gameSheetTour(app, "home-hero-game", steps: 0, wantsTimeline: false)
+            } else {
+                miss("home.hero.details (the hero's favorite has no game)")
+            }
+        }
+
+        collapseBar(app, "home-bar-collapsed", marker: "home.hero.compact", inBar: false)
+
+        var pending: Set<String> = extras ? ["leagues", "news"] : ["leagues"]
+        var view = scan(app)
+        var step = 0
+        while step < 8 {
+            view = homeStages(app, view, &pending)
+            guard let next = advance(app, from: view) else { break }
+            step += 1
+            shot("home-scroll\(step)")
+            view = next
+        }
+        _ = homeStages(app, view, &pending)
+        let sawLeagues = !pending.contains("leagues")
+        if !sawLeagues { miss("Around Your Leagues (not on the page: no league has a game today)") }
+        if pending.contains("news") { miss("home.news.row") }
+
+        // Customize Home, at the page's foot.
+        if let customize = reach("home.customize", in: app, steps: 6) {
+            tap(customize, in: app)
+            if element("home.customize.done", in: app).waitForExistence(timeout: 6) {
+                pause(1.5)
+                shot("home-customize")
+                walk(app, "home-customize-scroll", steps: 2)
+                closeSheet(app, "home.customize.done", what: "Customize Home")
+            } else {
+                miss("Customize Home sheet")
+            }
+        } else {
+            miss("home.customize")
+        }
+        return sawLeagues
+    }
+
+    /// What Home offers at this point of the walk down it: Around Your
+    /// Leagues once its scope menu is in view, a story once a row is. The
+    /// screen as it is afterwards.
+    @MainActor
+    private func homeStages(_ app: XCUIApplication, _ start: Scan, _ pending: inout Set<String>) -> Scan {
+        var view = start
+        guard !stuck else { return view }
+        if pending.contains("leagues"), let scope = view.target(["home.leagues.scope"]) {
+            pending.remove("leagues")
+            leaguesStage(app, scope: scope, screen: view.screen)
+            view = scan(app)
+        }
+        if !stuck, pending.contains("news"), let row = view.target(["home.news.row"]) {
+            pending.remove("news")
+            tap(row, in: app)
+            pause(4)
+            shot("home-news-article")
+            dismissArticle(app)
+            view = scan(app)
+        }
+        return view
+    }
+
+    /// Around Your Leagues: on Today, its scope menu open, on This Week,
+    /// and a league's whole list from its "All N" link, if a league has
+    /// one; then back on Today, as the scope is stored.
+    @MainActor
+    private func leaguesStage(_ app: XCUIApplication, scope: Found, screen: CGRect) {
+        // The section's header near the top, its leagues beneath it.
+        bring(scope.frame.midY, to: 0.24, in: app, screen: screen)
+        pause(0.8)
+        shot("home-leagues-today")
+        let listed = leagueList(app)
+
+        guard let menu = scan(app).target(["home.leagues.scope"]) else {
+            miss("home.leagues.scope after scrolling to it")
+            return
+        }
+        tap(menu, in: app)
+        guard let week = menuItem(app, "This Week") else {
+            shot("home-leagues-menu-not-found")
+            miss("scope menu's This Week item")
+            dismissMenu(app)
+            return
+        }
+        pause(0.5)
+        shot("home-leagues-menu")
+        week.tap()
+        pause(4)
+        shot("home-leagues-week")
+        if !listed { _ = leagueList(app) }
+
+        // Today again, the default, for the runs after.
+        guard let again = scan(app).target(["home.leagues.scope"]) else {
+            miss("home.leagues.scope to put Today back")
+            return
+        }
+        if again.value != "This Week" { miss("scope reads '\(again.value)' after picking This Week") }
+        tap(again, in: app)
+        if let today = menuItem(app, "Today") {
+            today.tap()
+            pause(1.5)
+        } else {
+            miss("scope menu's Today item")
+            dismissMenu(app)
+        }
+    }
+
+    /// A league's whole list, from its "All N" link, if a league on screen
+    /// has one. Whether it opened.
+    @MainActor
+    private func leagueList(_ app: XCUIApplication) -> Bool {
+        guard let link = scan(app).target(prefix: "home.leagues.all.") else { return false }
+        tap(link, in: app)
+        return sheetTour(app, close: "home.leagues.list.close", label: "home-leagues-all", settle: 1.5, steps: 2)
+    }
+
+    /// Around Your Leagues on This Week when Today drew no section to
+    /// switch it from: the scope asked for in the launch arguments
+    /// (`HomeLeaguesSettings.scopeKey`), so nothing stored changes.
+    @MainActor
+    private func leaguesThisWeek(dark: Bool, favorites: String) {
+        let app = launch(dark: dark, favorites: favorites, arguments: ["-home.leagues.scope", "week"])
+        defer { app.terminate() }
+        guard waitForHome(app) else { return }
+        pause(6)
+        guard let scope = reach("home.leagues.scope", in: app, steps: 8) else {
+            miss("Around Your Leagues on This Week either")
+            return
+        }
+        bring(scope.frame.midY, to: 0.24, in: app, screen: scan(app).screen)
+        pause(0.8)
+        shot("home-leagues-week-forced")
+        walk(app, "home-leagues-week-forced-scroll", steps: 1)
+        _ = leagueList(app)
+    }
+
+    /// A team's page: the hero at rest, the next game from its chip, the
+    /// bar once the hero has collapsed, then the page to its foot a step
+    /// at a time, opening what each section offers as it comes into view.
+    @MainActor
+    private func teamTour(_ app: XCUIApplication, team number: Int) {
+        let name = "team\(number)"
+        shot("\(name)-top")
+
+        // The next game, from the hero's chip.
+        let chip = element("team.hero.chip", in: app)
+        if chip.waitForExistence(timeout: 3), chip.isHittable {
+            chip.tap()
+            gameSheetTour(app, "\(name)-game-next", steps: 4, wantsTimeline: false)
+        } else {
+            miss("\(name) team.hero.chip (no game to come)")
+        }
+
+        collapseBar(app, "\(name)-bar-collapsed", marker: "teamPage.header", inBar: true)
+
+        var pending = Set(TeamStage.allCases)
+        var view = scan(app)
+        var step = 0
+        // Roster is the last section, some ten steps down.
+        while step < 14 {
+            view = teamStages(app, name, view, &pending)
+            guard let next = advance(app, from: view) else { break }
+            step += 1
+            shot("\(name)-scroll\(step)")
+            view = next
+        }
+        _ = teamStages(app, name, view, &pending)
+        for stage in TeamStage.allCases where pending.contains(stage) {
+            miss("\(name) \(stage.rawValue)")
+        }
+    }
+
+    /// Opens, shoots and closes whatever of `pending` is in view on a
+    /// team's page. The screen as it is afterwards.
+    @MainActor
+    private func teamStages(
+        _ app: XCUIApplication,
+        _ name: String,
+        _ start: Scan,
+        _ pending: inout Set<TeamStage>
+    ) -> Scan {
+        var view = start
+        var acted = true
+        while acted, !stuck {
+            acted = false
+            for stage in TeamStage.allCases where pending.contains(stage) {
+                guard let target = teamTarget(stage, in: view) else { continue }
+                pending.remove(stage)
+                tap(target, in: app)
+                switch stage {
+                case .finalGame:
+                    gameSheetTour(app, "\(name)-game-final", steps: 8, wantsTimeline: true)
+                case .fullSchedule:
+                    guard element("schedule.full.close", in: app).waitForExistence(timeout: 8) else {
+                        miss("\(name) full schedule sheet")
+                        break
+                    }
+                    pause(1.5)
+                    shot("\(name)-schedule-full")
+                    // A finished season has no rail of cards: its last
+                    // result is a row here.
+                    if pending.contains(.finalGame),
+                       let row = scan(app).target(prefix: "schedule.full.game.", words: Self.finalWords) {
+                        pending.remove(.finalGame)
+                        tap(row, in: app)
+                        gameSheetTour(app, "\(name)-game-final", steps: 8, wantsTimeline: true)
+                    }
+                    walk(app, "\(name)-schedule-full-scroll", steps: 1)
+                    closeSheet(app, "schedule.full.close", what: "\(name) full schedule")
+                case .standings:
+                    sheetTour(app, close: "standings.full.close", label: "\(name)-standings-full", settle: 1.5, steps: 2)
+                case .leagueLeaders:
+                    sheetTour(app, close: "leagueLeaders.close", label: "\(name)-leaders-league", settle: 3, steps: 2)
+                case .leaderPlayer:
+                    sheetTour(app, close: "playerDetail.close", label: "\(name)-leader-player", settle: 4, steps: 2)
+                case .news:
+                    pause(4)
+                    shot("\(name)-news-article")
+                    dismissArticle(app)
+                case .rosterPlayer:
+                    sheetTour(app, close: "playerDetail.close", label: "\(name)-roster-player", settle: 4, steps: 8)
+                }
+                view = scan(app)
+                acted = true
+                break
+            }
+        }
+        return view
+    }
+
+    /// Where `stage` is tapped from, if that is in view.
+    private func teamTarget(_ stage: TeamStage, in view: Scan) -> Found? {
+        switch stage {
+        case .finalGame: view.target(prefix: "schedule.game.", words: Self.finalWords)
+        case .fullSchedule: view.target(["schedule.seeAll", "schedule.full"])
+        case .standings: view.target(["standings.seeAll", "standings.full"])
+        case .leagueLeaders: view.target(["leaders.league"])
+        case .leaderPlayer: view.target(prefix: "leaders.card.")
+        case .news: view.target(["news.article"])
+        case .rosterPlayer: view.target(prefix: "roster.player.")
+        }
+    }
+
+    /// Two player sheets a team, each to its foot: the roster's first card
+    /// and one further along the rail. (Nothing on a card says whether it
+    /// has a photo, so the two are picked by place.)
+    @MainActor
+    private func playerSheets(dark: Bool) {
+        run = "12-players-\(dark ? "dark" : "light")"
+        counter = 0
+        let app = launch(dark: dark)
+        guard waitForHome(app) else { app.terminate(); return }
+        for index in Self.bundledIDs.indices {
+            if index > 0 {
+                relaunch(app)
+                guard waitForHome(app) else { continue }
+            }
+            pause(2)
+            guard openTeam(app, index: index) else { continue }
+            pause(5)
+            let name = "team\(index + 1)"
+            guard let first = reachRoster(app) else {
+                shot("\(name)-roster-not-found")
+                miss("\(name) roster")
+                continue
+            }
+            pause(2)
+            shot("\(name)-roster")
+            tap(first, in: app)
+            sheetTour(app, close: "playerDetail.close", label: "\(name)-player1", settle: 4, steps: 8)
+
+            slideRail(app, at: first.frame.midY)
+            pause(2)
+            let view = scan(app)
+            let others = view.all(prefix: "roster.player.").filter { card in
+                view.inBand(card.frame) && card.identifier != first.identifier
+            }
+            if let second = others.last {
+                shot("\(name)-roster-along")
+                tap(second, in: app)
+                sheetTour(app, close: "playerDetail.close", label: "\(name)-player2", settle: 4, steps: 8)
+            } else {
+                miss("\(name) second player")
+            }
+        }
+        app.terminate()
+    }
+
+    /// The Search tab's first page, results for "Arsenal", and the page of
+    /// the team they open: one nobody here follows.
+    @MainActor
+    private func searchTour(_ app: XCUIApplication) {
+        let field = app.searchFields.firstMatch
+        // On a cold launch the bar can redraw under the first tap.
+        for _ in 0..<3 where !field.exists {
+            let tabs = [
+                app.tabBars.buttons["search.tab"].firstMatch,
+                app.tabBars.buttons["Search"].firstMatch,
+                app.buttons["search.tab"].firstMatch,
+                app.buttons["Search"].firstMatch,
+            ]
+            guard let tab = tabs.first(where: { $0.exists && $0.isHittable }) else {
+                pause(1)
+                continue
+            }
+            tab.tap()
+            _ = field.waitForExistence(timeout: 5)
+        }
+        guard field.exists else {
+            shot("search-not-found")
+            miss("search tab")
+            return
+        }
+        pause(2)
+        shot("search-root")
+
+        guard field.isHittable else { miss("search field"); return }
+        field.tap()
+        pause(0.8)
+        field.typeText("Arsenal")
+        let anyResult = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "search.result."))
+            .firstMatch
+        guard anyResult.waitForExistence(timeout: 15) else {
+            shot("search-no-results")
+            miss("search results for Arsenal")
+            return
+        }
+        pause(2)
+        shot("search-results")
+
+        let arsenal = element("search.result.\(Self.arsenal)", in: app)
+        let result = arsenal.exists ? arsenal : anyResult
+        if !result.isHittable {
+            // Under the keyboard: its Search key puts it away.
+            app.keyboards.buttons["Search"].firstMatch.tapIfExists()
+            app.keyboards.buttons["search"].firstMatch.tapIfExists()
+            pause(1)
+        }
+        guard result.exists, result.isHittable else { miss("a search result in view"); return }
+        result.tap()
+        guard element("teamPage.header", in: app).waitForExistence(timeout: 12) else {
+            shot("search-team-not-opened")
+            miss("searched team's page")
+            return
+        }
+        pause(6)
+        shot("search-team-top")
+        walk(app, "search-team-scroll", steps: 2)
+    }
+
+    /// Settings from Home's gear: its list, then each screen under it in
+    /// list order, then the two team browsers (sheets over Settings).
+    @MainActor
+    private func settingsTour(_ app: XCUIApplication) {
+        guard openSettings(app) else { return }
+        pause(1.5)
+        shot("settings-top")
+        settingsScreen(app, row: "settings.alerts", name: "alerts")
+        walk(app, "settings-scroll", steps: 2)
+        let screens = [
+            ("settings.theme", "theme"),
+            ("settings.home", "home"),
+            ("settings.advanced", "advanced"),
+            ("settings.photoCredits", "photo-credits"),
+        ]
+        for (row, name) in screens {
+            settingsScreen(app, row: row, name: name)
+        }
+        editTeams(app)
+        addTeams(app)
+        closeSheet(app, "settings.done", what: "Settings")
+    }
+
+    /// The identifiers of Settings' own rows: one of them on screen means
+    /// its list is, and no screen pushed over it.
+    private static let settingsRows: Set<String> = [
+        "settings.addTeams", "settings.teams", "settings.alerts", "settings.appearance", "settings.theme",
+        "settings.home", "settings.advanced", "settings.photoCredits", "settings.version",
+    ]
+
+    /// Whether Settings is showing its list, not a screen pushed from it.
+    @MainActor
+    private func settingsListShowing(_ app: XCUIApplication) -> Bool {
+        scan(app).found.contains { Self.settingsRows.contains($0.identifier) }
+    }
+
+    /// One screen pushed from Settings' list: its top, up to two steps
+    /// down it, and back.
+    @MainActor
+    private func settingsScreen(_ app: XCUIApplication, row: String, name: String) {
+        guard !stuck else { return }
+        guard settingsListShowing(app) else { miss("settings-\(name): Settings' list isn't on screen"); return }
+        var pushed = false
+        // The list can redraw under the first tap: asked twice if need be.
+        for _ in 0..<2 where !pushed {
+            guard let found = reach(row, in: app, steps: 4) else { break }
+            tap(found, in: app)
+            pause(1.5)
+            pushed = !settingsListShowing(app)
+        }
+        guard pushed else { miss("settings-\(name) (row \(row)) never opened"); return }
+        shot("settings-\(name)")
+        walk(app, "settings-\(name)-scroll", steps: 2)
+        settingsBack(app, from: name)
+    }
+
+    /// Back to Settings' list from a screen pushed on it.
+    @MainActor
+    private func settingsBack(_ app: XCUIApplication, from name: String) {
+        if settingsListShowing(app) { return }
+        // The gear under the sheet is a bar button labelled Settings too.
+        let titled = NSPredicate(format: "label == %@ AND identifier != %@", "Settings", "home.settings")
+        let backs = [
+            app.navigationBars.buttons.matching(titled).firstMatch,
+            app.navigationBars.buttons["BackButton"].firstMatch,
+            app.navigationBars.buttons["Back"].firstMatch,
+        ]
+        for back in backs {
+            guard back.exists, back.isHittable else { continue }
+            back.tap()
+            pause(1.2)
+            if settingsListShowing(app) { return }
+        }
+        // The edge swipe.
+        drag(app, from: CGVector(dx: 0.0, dy: 0.5), to: CGVector(dx: 0.8, dy: 0.5))
+        pause(1.2)
+        if settingsListShowing(app) { return }
+        miss("back to Settings from \(name): nothing more of this launch is captured")
+        stuck = true
+    }
+
+    /// Edit My Teams: the favorites to reorder or remove, and in its edit
+    /// mode.
+    @MainActor
+    private func editTeams(_ app: XCUIApplication) {
+        guard !stuck, settingsListShowing(app) else { miss("Edit My Teams: Settings' list isn't on screen"); return }
+        guard let row = reach("settings.teams", upward: true, in: app, steps: 6) else { miss("settings row settings.teams"); return }
+        tap(row, in: app)
+        guard element("teamBrowser.done", in: app).waitForExistence(timeout: 8) else {
+            miss("Edit My Teams sheet")
+            return
+        }
+        pause(1.5)
+        shot("settings-my-teams")
+        let edit = app.navigationBars
+            .containing(.button, identifier: "teamBrowser.done")
+            .firstMatch
+            .buttons["Edit"]
+            .firstMatch
+        if edit.exists, edit.isHittable {
+            edit.tap()
+            pause(1.2)
+            shot("settings-my-teams-editing")
+        }
+        closeSheet(app, "teamBrowser.done", what: "Edit My Teams")
+    }
+
+    /// The team browser from Add Teams: its sports, a sport's leagues, a
+    /// league's teams, and a search.
+    @MainActor
+    private func addTeams(_ app: XCUIApplication) {
+        guard !stuck, settingsListShowing(app) else { miss("Add Teams: Settings' list isn't on screen"); return }
+        guard let row = reach("settings.addTeams", upward: true, in: app, steps: 6) else { miss("settings row settings.addTeams"); return }
+        tap(row, in: app)
+        guard element("teamBrowser.done", in: app).waitForExistence(timeout: 8) else {
+            miss("team browser sheet")
+            return
+        }
+        pause(1.5)
+        shot("browser-top")
+
+        let sportRows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "teamBrowser.sport."))
+        var view = scan(app)
+        let sports = view.all(prefix: "teamBrowser.sport.").filter { view.inBand($0.frame) }
+        if let sport = sports.count > 1 ? sports[1] : sports.first {
+            tap(sport, in: app)
+            let leagues = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "teamBrowser.league."))
+            if leagues.firstMatch.waitForExistence(timeout: 6) {
+                pause(1.2)
+                shot("browser-sport")
+                view = scan(app)
+                if let league = view.target(prefix: "teamBrowser.league.") {
+                    tap(league, in: app)
+                    pause(4)
+                    shot("browser-league")
+                    walk(app, "browser-league-scroll", steps: 1)
+                } else {
+                    miss("browser league row")
+                }
+            } else {
+                miss("browser leagues")
+            }
+            // Back to the sports: at most the two pages pushed.
+            for _ in 0..<2 where !sportRows.firstMatch.exists {
+                let back = app.teamBrowserBackButton
+                guard back.exists, back.isHittable, back.identifier != "teamBrowser.done" else { break }
+                back.tap()
+                pause(1)
+            }
+        } else {
+            miss("browser sports")
+        }
+
+        let field = app.searchFields.firstMatch
+        if field.waitForExistence(timeout: 3), field.isHittable {
+            field.tap()
+            pause(0.8)
+            field.typeText("Lakers")
+            pause(4)
+            shot("browser-search")
+            for label in ["Cancel", "Close"] {
+                let cancel = app.buttons[label].firstMatch
+                if cancel.exists, cancel.isHittable {
+                    cancel.tap()
+                    pause(0.8)
+                    break
+                }
+            }
+        } else {
+            miss("browser search field")
+        }
+        closeSheet(app, "teamBrowser.done", what: "team browser")
+    }
+
+    // MARK: Sheets
+
+    /// A game's sheet, just asked for: as it opens (the medium detent on
+    /// an iPhone), dragged to the large detent, then `steps` steps down
+    /// it, with the timeline expanded where it has more to show; closed
+    /// after. `steps` of zero shoots it as it opens and no more.
+    @MainActor
+    private func gameSheetTour(_ app: XCUIApplication, _ label: String, steps: Int, wantsTimeline: Bool) {
+        guard !stuck else { return }
+        guard element("gameDetail.close", in: app).waitForExistence(timeout: 8) else {
+            miss("\(label) sheet")
+            return
+        }
+        // The summary loads after the sheet opens.
+        pause(3)
+        var view = scan(app)
+        var isMedium = false
+        if let close = view.first("gameDetail.close"), view.screen.height > 0 {
+            isMedium = close.frame.minY > view.screen.height * 0.3
+        }
+        if isMedium {
+            shot("\(label)-medium")
+        }
+        if isMedium, steps > 0, let close = view.first("gameDetail.close") {
+            // The sheet pulled up by its header, just under its buttons, as
+            // far as the large detent and no further.
+            let grip = min(close.frame.midY / view.screen.height + 0.08, 0.9)
+            drag(app, from: CGVector(dx: 0.5, dy: grip), to: CGVector(dx: 0.5, dy: 0.17))
+            pause(1.5)
+            view = scan(app)
+            if let moved = view.first("gameDetail.close"), moved.frame.minY > view.screen.height * 0.3 {
+                app.swipeUp()
+                pause(1.5)
+                view = scan(app)
+            }
+        }
+        if !isMedium || steps > 0 {
+            shot("\(label)-large")
+        }
+
+        var expanded = false
+        var step = 0
+        while step < steps {
+            if !expanded, let toggle = view.target(["gameDetail.timeline.toggle"]) {
+                expanded = true
+                tap(toggle, in: app)
+                pause(1.5)
+                shot("\(label)-timeline-expanded")
+                view = scan(app)
+            }
+            guard let next = advance(app, from: view) else { break }
+            step += 1
+            shot("\(label)-scroll\(step)")
+            view = next
+        }
+        if !expanded, steps > 0, let toggle = view.target(["gameDetail.timeline.toggle"]) {
+            expanded = true
+            tap(toggle, in: app)
+            pause(1.5)
+            shot("\(label)-timeline-expanded")
+        }
+        if wantsTimeline, !expanded {
+            miss("\(label) gameDetail.timeline.toggle (a short timeline, or none)")
+        }
+        closeSheet(app, "gameDetail.close", what: label)
+    }
+
+    /// A sheet that has just been asked for: waits for its close button,
+    /// shoots it and up to `steps` steps down it, and closes it. Whether
+    /// it opened.
+    @MainActor
+    @discardableResult
+    private func sheetTour(
+        _ app: XCUIApplication,
+        close identifier: String,
+        label: String,
+        settle: TimeInterval,
+        steps: Int
+    ) -> Bool {
+        guard !stuck else { return false }
+        guard element(identifier, in: app).waitForExistence(timeout: 8) else {
+            miss("\(label) sheet")
+            return false
+        }
+        pause(settle)
+        shot(label)
+        walk(app, "\(label)-scroll", steps: steps)
+        closeSheet(app, identifier, what: label)
+        return true
+    }
+
+    /// Closes the sheet whose close button has `identifier`: by the
+    /// button, or pulled down if the button can't be tapped. Whether it
+    /// has gone.
+    @MainActor
+    @discardableResult
+    private func closeSheet(_ app: XCUIApplication, _ identifier: String, what: String) -> Bool {
+        let close = element(identifier, in: app)
+        for attempt in 0..<3 {
+            guard close.exists else { return true }
+            if attempt < 2, close.isHittable {
+                close.tap()
+            } else {
+                // From the button's own height, which is the sheet's top.
+                let height = app.frame.height
+                let top = height > 0 ? min(max(close.frame.midY / height, 0.05), 0.85) : 0.09
+                pullDown(app, from: top)
+            }
+            if close.waitForNonExistence(timeout: 3) {
+                pause(0.7)
+                return true
+            }
+        }
+        miss("\(what) did not close: nothing more of this launch is captured")
+        stuck = true
+        return false
+    }
+
+    /// Closes a story: Safari's Done, or the app's own close button where
+    /// the link wasn't a web page, or the sheet pulled down.
+    @MainActor
+    private func dismissArticle(_ app: XCUIApplication) {
+        let buttons = [
+            element("newsDetail.close", in: app),
+            app.buttons["Done"].firstMatch,
+            app.buttons["Close"].firstMatch,
+        ]
+        // Back on the page, its gear can be tapped again.
+        let gear = app.buttons["home.settings"].firstMatch
+        var tapped = false
+        for _ in 0..<2 {
+            guard let button = buttons.first(where: { $0.exists && $0.isHittable }) else { break }
+            button.tap()
+            tapped = true
+            pause(1.2)
+        }
+        if tapped, !buttons.contains(where: { $0.exists && $0.isHittable }) { return }
+        if gear.exists, gear.isHittable { return }
+        pullDown(app, from: 0.09)
+        pause(1.2)
+        if gear.exists, gear.isHittable { return }
+        miss("news article did not close: nothing more of this launch is captured")
+        stuck = true
+    }
+
+    // MARK: Helpers
 
     private var fixturesPath: String {
         URL(fileURLWithPath: #filePath)
@@ -618,8 +1362,20 @@ final class GUIAuditScreenshotTests: XCTestCase {
             .path
     }
 
+    /// The app, following `favorites`, in the appearance and text size
+    /// asked for. `theme` is the brand palette for this launch
+    /// (`BrandTheme.storageKey`), Classic unless told otherwise, so a
+    /// palette an earlier run left stored never colours another's shots;
+    /// `nil` leaves the stored one in charge.
     @MainActor
-    private func launch(dark: Bool, favorites: String = bundledTeams, typeSize: TypeSize = .large, environment: [String: String] = [:]) -> XCUIApplication {
+    private func launch(
+        dark: Bool,
+        favorites: String = bundledTeams,
+        typeSize: TypeSize = .large,
+        theme: String? = "classic",
+        arguments: [String] = [],
+        environment: [String: String] = [:]
+    ) -> XCUIApplication {
         XCUIDevice.shared.appearance = dark ? .dark : .light
         let app = XCUIApplication()
         app.launchEnvironment["MYTEAMS_FAVORITES"] = favorites
@@ -628,8 +1384,22 @@ final class GUIAuditScreenshotTests: XCTestCase {
         // The app's own Appearance setting (`AppAppearance.storageKey`), as
         // the device appearance alone doesn't reach a relaunched app here.
         app.launchArguments += ["-settings.appearance", dark ? "dark" : "light"]
+        if let theme {
+            app.launchArguments += ["-settings.theme", theme]
+        }
+        app.launchArguments += arguments
+        stuck = false
         app.launch()
         return app
+    }
+
+    /// The app again, from cold, as it was launched: on Home, at its top,
+    /// with nothing over it.
+    @MainActor
+    private func relaunch(_ app: XCUIApplication) {
+        app.terminate()
+        stuck = false
+        app.launch()
     }
 
     @MainActor
@@ -641,33 +1411,64 @@ final class GUIAuditScreenshotTests: XCTestCase {
         return false
     }
 
+    /// Opens the bundled team at `index`, from Home: by its tab where the
+    /// bar has room for it, else by its tile in Home's My Teams (an
+    /// iPhone's bar holds two of the four; the rest are under "More"),
+    /// else from the More list. Whether its page showed.
     @MainActor
     private func openTeam(_ app: XCUIApplication, index: Int) -> Bool {
-        let byID = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "teamPicker.team."))
-        for _ in 0..<3 where !(byID.count > index && byID.element(boundBy: index).isHittable) { app.swipeDown(); pause(0.4) }
-        var tab = byID.count > index ? byID.element(boundBy: index) : app.tabBars.buttons.element(boundBy: index + 1)
-        if !tab.exists {
-            // By label, for a bar that lost its identifiers.
-            let names = ["Hawkeyes", "Chiefs", "Royals", "Sporting"]
-            if index < names.count {
-                tab = app.tabBars.buttons.matching(NSPredicate(format: "label CONTAINS %@", names[index])).firstMatch
-            }
-        }
-        guard tab.waitForExistence(timeout: 5), tab.isHittable else {
-            shot("team-tab-\(index)-not-found")
-            miss("team tab \(index)")
+        guard Self.bundledIDs.indices.contains(index) else {
+            miss("team \(index + 1)")
             return false
         }
-        tab.tap()
-        return true
+        let id = Self.bundledIDs[index]
+        let name = Self.bundledNames[index]
+        let header = element("teamPage.header", in: app)
+        let named = NSPredicate(format: "label CONTAINS[c] %@", name)
+
+        // By identifier, or by label on a launch whose bar lost its
+        // identifiers.
+        let tabs = [
+            app.tabBars.buttons.matching(identifier: "teamPicker.team.\(id)").firstMatch,
+            app.tabBars.buttons.matching(named).firstMatch,
+        ]
+        for tab in tabs where tab.exists && tab.isHittable {
+            tab.tap()
+            if header.waitForExistence(timeout: 8) { return true }
+        }
+
+        if let tile = reach("home.myTeams.\(id)", in: app, steps: 5) {
+            tap(tile, in: app)
+            if header.waitForExistence(timeout: 8) { return true }
+        }
+
+        let more = app.tabBars.buttons["More"].firstMatch
+        if more.exists, more.isHittable {
+            more.tap()
+            pause(1)
+            let rows = [
+                app.cells.matching(named).firstMatch,
+                app.staticTexts.matching(named).firstMatch,
+            ]
+            for row in rows where row.exists && row.isHittable {
+                row.tap()
+                if header.waitForExistence(timeout: 8) { return true }
+            }
+        }
+
+        shot("team\(index + 1)-not-found")
+        miss("team \(index + 1) (\(name)): no tab, tile or More row opened its page")
+        return false
     }
 
     @MainActor
     private func openSettings(_ app: XCUIApplication) -> Bool {
         let gear = app.buttons["home.settings"].firstMatch
         guard gear.waitForExistence(timeout: 5) else { miss("settings gear"); return false }
-        let done = app.buttons["settings.done"]
+        let done = element("settings.done", in: app)
+        // On a cold launch the bar can redraw under the first tap.
         for _ in 0..<3 where !done.exists {
+            guard gear.exists, gear.isHittable else { break }
             gear.tap()
             _ = done.waitForExistence(timeout: 4)
         }
@@ -675,39 +1476,262 @@ final class GUIAuditScreenshotTests: XCTestCase {
         return true
     }
 
+    /// Down a team's page to its roster, the last section: the first card
+    /// clear of the bars.
     @MainActor
-    private func backOrClose(_ app: XCUIApplication) {
-        let back = app.navigationBars.buttons.element(boundBy: 0)
-        if back.exists && back.isHittable { back.tap() }
+    private func reachRoster(_ app: XCUIApplication) -> Found? {
+        // Most of the way in a few flicks, then a step at a time.
+        for _ in 0..<4 {
+            app.swipeUp(velocity: .fast)
+        }
+        pause(1)
+        return reach("roster.player.", isPrefix: true, in: app, steps: 12)
     }
 
+    /// A rail (the roster's cards, the hero's chips), at `y` points down
+    /// the screen, slid most of a screen along; with `back`, back again.
     @MainActor
-    private func dismissSheet(_ app: XCUIApplication) {
-        let candidates = [app.buttons["newsDetail.close"], app.buttons["Done"].firstMatch, app.buttons["Close"].firstMatch]
-        for button in candidates where button.exists && button.isHittable {
-            button.tap(); pause(1); return
+    private func slideRail(_ app: XCUIApplication, at y: CGFloat, back: Bool = false) {
+        let height = app.frame.height
+        guard !stuck, height > 0, y > 0, y < height else { return }
+        let leading = CGVector(dx: 0.15, dy: y / height)
+        let trailing = CGVector(dx: 0.85, dy: y / height)
+        drag(app, from: back ? leading : trailing, to: back ? trailing : leading)
+    }
+
+    /// Scrolls the hero under the bar a quarter of the screen at a time,
+    /// and shoots the bar once `marker` shows it has taken over: there at
+    /// all, or with `inBar` up in the bar (a team page's name has the
+    /// same identifier in its hero).
+    @MainActor
+    private func collapseBar(_ app: XCUIApplication, _ label: String, marker: String, inBar: Bool) {
+        var collapsed = false
+        for _ in 0..<3 {
+            drag(app, from: CGVector(dx: 0.5, dy: 0.70), to: CGVector(dx: 0.5, dy: 0.44))
+            pause(0.8)
+            let view = scan(app)
+            if let title = view.first(marker), !inBar || title.frame.midY < view.screen.height * 0.13 {
+                collapsed = true
+                break
+            }
         }
-        app.swipeDown(velocity: .fast)
-        pause(1)
+        shot(label)
+        if !collapsed { miss("\(label): \(marker) never took over the bar") }
+    }
+
+    /// Steps down whatever scrolls on screen, a shot a step ("<label>1",
+    /// "<label>2", ...), until it stops moving or `steps` steps. How many
+    /// it took.
+    @MainActor
+    @discardableResult
+    private func walk(_ app: XCUIApplication, _ label: String, steps: Int) -> Int {
+        guard steps > 0 else { return 0 }
+        var view = scan(app)
+        var taken = 0
+        for step in 1...steps {
+            guard let next = advance(app, from: view) else { break }
+            shot("\(label)\(step)")
+            taken = step
+            view = next
+        }
+        return taken
+    }
+
+    /// One step down, and the screen after it; `nil` when nothing moved:
+    /// the foot of the page.
+    @MainActor
+    private func advance(_ app: XCUIApplication, from view: Scan) -> Scan? {
+        guard !stuck else { return nil }
+        stepDown(app)
+        pause(0.8)
+        var next = scan(app)
+        // Without a snapshot there's no telling: on, up to the caller's limit.
+        guard view.isValid, next.isValid else { return next }
+        if next.signature == view.signature {
+            // A swallowed drag reads the same: asked once more, as a swipe.
+            app.swipeUp()
+            pause(0.8)
+            next = scan(app)
+            if !next.isValid { return next }
+            if next.signature == view.signature { return nil }
+        }
+        return next
+    }
+
+    /// A step down the page: a drag of over half the screen, held at its
+    /// end so nothing coasts. Shorter than the band `Scan.inBand` taps in,
+    /// so nothing on the page passes through it between two steps.
+    @MainActor
+    private func stepDown(_ app: XCUIApplication) {
+        drag(app, from: CGVector(dx: 0.5, dy: 0.78), to: CGVector(dx: 0.5, dy: 0.22))
+    }
+
+    /// A drag between two points of the screen, as fractions of it, held
+    /// where it ends.
+    @MainActor
+    private func drag(_ app: XCUIApplication, from start: CGVector, to end: CGVector) {
+        let from = app.coordinate(withNormalizedOffset: start)
+        let to = app.coordinate(withNormalizedOffset: end)
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.25)
+    }
+
+    /// Pulls a sheet down from `top`, a fraction of the screen's height,
+    /// to the screen's foot.
+    @MainActor
+    private func pullDown(_ app: XCUIApplication, from top: CGFloat) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: top))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97))
+        from.press(forDuration: 0.05, thenDragTo: to)
+    }
+
+    /// Scrolls so that what is now `y` points down the screen comes to
+    /// `fraction` of its height: at most three fifths of a screen a go.
+    @MainActor
+    private func bring(_ y: CGFloat, to fraction: CGFloat, in app: XCUIApplication, screen: CGRect) {
+        guard screen.height > 0, y.isFinite else { return }
+        let delta = y - screen.height * fraction
+        guard abs(delta) > 24 else { return }
+        let travel = min(abs(delta), screen.height * 0.6) / screen.height
+        // Up the screen to bring up what is below; down it for what is above.
+        let start: CGFloat = delta > 0 ? 0.5 + travel / 2 : 0.5 - travel / 2
+        let end: CGFloat = delta > 0 ? 0.5 - travel / 2 : 0.5 + travel / 2
+        drag(app, from: CGVector(dx: 0.5, dy: start), to: CGVector(dx: 0.5, dy: end))
+    }
+
+    /// Scrolls until the element with `identifier` (with `isPrefix`, one
+    /// whose identifier starts with it) is clear of the bars, and returns
+    /// it as found there; `nil` after `steps` tries. An element the
+    /// snapshot has is scrolled straight to; one it hasn't (a lazy list's
+    /// row, not made yet) is looked for down the page, or with `upward`
+    /// back up it.
+    @MainActor
+    private func reach(
+        _ identifier: String,
+        isPrefix: Bool = false,
+        upward: Bool = false,
+        in app: XCUIApplication,
+        steps: Int
+    ) -> Found? {
+        for attempt in 0...max(steps, 0) {
+            guard !stuck else { return nil }
+            let view = scan(app)
+            let matches = view.found.filter { item in
+                isPrefix ? item.identifier.hasPrefix(identifier) : item.identifier == identifier
+            }
+            if let hit = matches.first(where: { view.inBand($0.frame) }) { return hit }
+            guard attempt < steps else { break }
+            if let near = matches.first(where: { $0.frame.height > 0 && $0.frame.midY.isFinite }) {
+                // Above the band: down to just inside it. Below: up to the middle.
+                let above = near.frame.midY < view.screen.midY
+                bring(near.frame.midY, to: above ? 0.3 : 0.55, in: app, screen: view.screen)
+            } else if upward {
+                // A short step: past the top of a sheet's list, a long one
+                // would pull the sheet down with it.
+                drag(app, from: CGVector(dx: 0.5, dy: 0.35), to: CGVector(dx: 0.5, dy: 0.65))
+            } else {
+                stepDown(app)
+            }
+            pause(0.7)
+        }
+        return nil
+    }
+
+    /// One snapshot of the app: every element with an identifier, and the
+    /// fingerprint of every element's frame.
+    @MainActor
+    private func scan(_ app: XCUIApplication) -> Scan {
+        var snapshot = try? app.snapshot()
+        if snapshot == nil {
+            pause(0.5)
+            snapshot = try? app.snapshot()
+        }
+        guard let root = snapshot else { return Scan() }
+
+        var view = Scan()
+        view.isValid = true
+        view.screen = root.frame
+        var hasher = Hasher()
+        var stack: [any XCUIElementSnapshot] = [root]
+        while let node = stack.popLast() {
+            let frame = node.frame
+            hasher.combine(frame.minX.rounded())
+            hasher.combine(frame.minY.rounded())
+            hasher.combine(frame.width.rounded())
+            hasher.combine(frame.height.rounded())
+            let identifier = node.identifier
+            if !identifier.isEmpty {
+                view.found.append(Found(
+                    identifier: identifier,
+                    label: node.label,
+                    value: node.value as? String ?? "",
+                    frame: frame,
+                    isSelected: node.isSelected
+                ))
+            }
+            stack.append(contentsOf: node.children.reversed())
+        }
+        view.signature = hasher.finalize()
+        if view.screen.width <= 0 || view.screen.height <= 0 {
+            view.screen = app.frame
+        }
+        return view
+    }
+
+    /// Taps where a scan found an element: its centre.
+    @MainActor
+    private func tap(_ found: Found, in app: XCUIApplication) {
+        guard !stuck else { return }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: found.frame.midX, dy: found.frame.midY))
+            .tap()
+    }
+
+    /// An open menu's item by its label, once it can be tapped: a menu
+    /// item, or a button, as the system's menus list theirs.
+    @MainActor
+    private func menuItem(_ app: XCUIApplication, _ label: String, timeout: TimeInterval = 4) -> XCUIElement? {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            let candidates = [
+                app.menuItems[label].firstMatch,
+                app.collectionViews.buttons[label].firstMatch,
+                app.buttons[label].firstMatch,
+            ]
+            if let item = candidates.first(where: { $0.exists && $0.isHittable }) { return item }
+            pause(0.3)
+        } while Date() < deadline
+        return nil
+    }
+
+    /// Puts away a menu that may be open: a tap at the screen's leading
+    /// edge, under the bar, outside any menu.
+    @MainActor
+    private func dismissMenu(_ app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.14)).tap()
+        pause(0.8)
+    }
+
+    /// Answers an alert over the app, if one shows: OK where it has one
+    /// (iOS confirming a changed app icon), else its first button (the
+    /// notification prompt's "Don't Allow").
+    @MainActor
+    private func dismissAlerts(_ app: XCUIApplication) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for alert in [app.alerts.firstMatch, springboard.alerts.firstMatch] {
+            guard alert.waitForExistence(timeout: 1) else { continue }
+            let confirm = alert.buttons["OK"].firstMatch
+            if confirm.exists, confirm.isHittable {
+                confirm.tap()
+            } else {
+                alert.buttons.element(boundBy: 0).tapIfExists()
+            }
+            pause(0.8)
+        }
     }
 
     @MainActor
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
-    }
-
-    @MainActor
-    private func firstHittable(_ identifier: String, in app: XCUIApplication, swipes: Int = 0) -> XCUIElement? {
-        let matches = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", identifier))
-        guard matches.firstMatch.waitForExistence(timeout: 8) else { return nil }
-        for attempt in 0...swipes {
-            if attempt > 0 { app.swipeUp(); pause(0.6) }
-            if let element = matches.allElementsBoundByIndex.first(where: { $0.isHittable }) {
-                return element
-            }
-        }
-        return nil
     }
 
     private func pause(_ seconds: TimeInterval) {
