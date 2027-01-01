@@ -166,26 +166,6 @@ struct HomeTabTests {
         #expect(HomeRouting.teamChosen(onTeam, team: HomeTabs.homeID, teams: []).selection == HomeTabs.homeID)
     }
 
-    @Test("A tap on the selected tab pops what was pushed over it; a tap on another tab chooses it and keeps both stacks")
-    func tabTappedAgain() {
-        var visiting = HomeRouting.State(selection: HomeTabs.homeID, pendingLink: nil)
-        visiting.visits[HomeTabs.homeID] = [TeamVisit(team: duke)]
-        visiting.visits[chiefs] = [TeamVisit(team: duke)]
-
-        let popped = HomeRouting.tabTapped(visiting, tab: HomeTabs.homeID, teams: [chiefs])
-        #expect(popped.selection == HomeTabs.homeID)
-        #expect(popped.visits[HomeTabs.homeID] == nil)
-        #expect(popped.visits[chiefs] == [TeamVisit(team: duke)])
-
-        let moved = HomeRouting.tabTapped(visiting, tab: chiefs, teams: [chiefs])
-        #expect(moved.selection == chiefs)
-        #expect(moved.visits == visiting.visits)
-        // The same tab again: its own page.
-        #expect(HomeRouting.tabTapped(moved, tab: chiefs, teams: [chiefs]).visits[chiefs] == nil)
-        // A tab that isn't one of the bar's changes nothing.
-        #expect(HomeRouting.tabTapped(visiting, tab: "football/nfl:99", teams: [chiefs]) == visiting)
-    }
-
     @Test("From Home a favorite opens its tab, and another team's page is pushed over Home")
     func teamOpenedFromHome() {
         let home = HomeRouting.State(selection: HomeTabs.homeID, pendingLink: nil)

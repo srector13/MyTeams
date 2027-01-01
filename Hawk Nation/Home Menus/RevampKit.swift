@@ -1629,9 +1629,13 @@ struct TeamTile<Crest: View, Foot: View>: View {
         HStack(spacing: Theme.Grid.x1) {
             crest(crestSize, colors)
                 .frame(width: crestSize, height: crestSize)
+            // Shrinks before it cuts: a name with a code after it
+            // ("Jayhawks MBB") must keep the code, which is what tells
+            // the tile from the next one.
             Text(name)
                 .font(Theme.Typography.headline)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .frame(minHeight: crestSize)
     }
