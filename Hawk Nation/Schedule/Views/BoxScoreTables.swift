@@ -10,17 +10,15 @@ import SwiftUI
 
 // MARK: - Linescore
 
-/// A game's period-by-period score beneath the scoreline: one column per
-/// period (`Linescore.periodLabels`, sized from the feed), then the total.
-/// The followed team's row comes first, as the scoreboard puts the followed
-/// team first (F5).
+/// A game's period-by-period score: one column per period
+/// (`Linescore.periodLabels`, sized from the feed), then the total. The
+/// away side's row comes first, as the scoreboard above it reads. The
+/// card's content; the sheet gives it its heading.
 struct LinescoreView: View {
     let linescore: Linescore
-    /// Whether the followed team is the home side, whose row then leads.
-    var followedIsHome = false
 
     var body: some View {
-        Grid(alignment: .center, horizontalSpacing: 10, verticalSpacing: 6) {
+        Grid(alignment: .center, horizontalSpacing: Theme.Grid.x1, verticalSpacing: 0) {
             GridRow {
                 BoxScoreText("", style: .heading)
                     .gridColumnAlignment(.leading)
@@ -32,7 +30,7 @@ struct LinescoreView: View {
 
             Divider()
 
-            ForEach(linescore.lines(followedIsHome: followedIsHome)) { line in
+            ForEach(linescore.lines) { line in
                 GridRow {
                     BoxScoreText(line.abbreviation, style: .emphasis)
                     ForEach(Array(line.periods.enumerated()), id: \.offset) { _, score in
@@ -43,40 +41,46 @@ struct LinescoreView: View {
             }
         }
         .scrollsSidewaysAtAccessibilitySizes()
-        .padding(.vertical, 5)
     }
 }
 
 // MARK: - Hockey
 
-/// A hockey game's player tables, one team after the other: forwards,
-/// defense, then goalies. The comparison strip above them is the sheet's
-/// usual `BoxScore` rows (`BoxScore.init(hockey:)`).
+/// A hockey game's player tables as one section of the sheet, the away
+/// team's then the home team's: forwards, defense, then goalies. The
+/// comparison rows above them are the sheet's usual `BoxScore` rows
+/// (`BoxScore.init(hockey:)`).
 ///
 /// A player's name opens their sheet through `onPlayer` (C-6).
 struct HockeyBoxScoreView: View {
     let boxScore: HockeyBoxScore
     var onPlayer: ((GameSheetPlayer) -> Void)? = nil
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            ForEach(boxScore.teams) { team in
-                VStack(alignment: .leading, spacing: 10) {
-                    BoxScoreTeamTitle(team.name)
+    /// Away first, as the scoreboard reads.
+    private var teams: [HockeyBoxScore.Team] { [boxScore.away, boxScore.home] }
 
-                    if !team.forwards.isEmpty {
-                        HockeySkaterTable(title: "Forwards", skaters: team.forwards, onPlayer: onPlayer)
-                    }
-                    if !team.defense.isEmpty {
-                        HockeySkaterTable(title: "Defense", skaters: team.defense, onPlayer: onPlayer)
-                    }
-                    if !team.goalies.isEmpty {
-                        HockeyGoalieTable(goalies: team.goalies, onPlayer: onPlayer)
+    var body: some View {
+        GameSheetSectionView("Box Score", identifier: "gameDetail.section.boxScore") {
+            VStack(alignment: .leading, spacing: Theme.Grid.x2) {
+                ForEach(teams) { team in
+                    VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+                        GroupHeader(team.name)
+
+                        if !team.forwards.isEmpty {
+                            HockeySkaterTable(title: "Forwards", skaters: team.forwards, onPlayer: onPlayer)
+                        }
+                        if !team.defense.isEmpty {
+                            HockeySkaterTable(title: "Defense", skaters: team.defense, onPlayer: onPlayer)
+                        }
+                        if !team.goalies.isEmpty {
+                            HockeyGoalieTable(goalies: team.goalies, onPlayer: onPlayer)
+                        }
                     }
                 }
             }
+            .padding(.horizontal, Theme.Layout.cardPadding)
+            .padding(.vertical, Theme.Grid.x1)
         }
-        .padding(.top, 10)
     }
 }
 
@@ -90,7 +94,7 @@ private struct HockeySkaterTable: View {
     let onPlayer: ((GameSheetPlayer) -> Void)?
 
     var body: some View {
-        Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 4) {
+        Grid(alignment: .trailing, horizontalSpacing: Theme.Grid.x1, verticalSpacing: 0) {
             GridRow {
                 BoxScoreText("POS", style: .heading)
                     .gridColumnAlignment(.leading)
@@ -138,7 +142,7 @@ private struct HockeyGoalieTable: View {
     let onPlayer: ((GameSheetPlayer) -> Void)?
 
     var body: some View {
-        Grid(alignment: .trailing, horizontalSpacing: 8, verticalSpacing: 4) {
+        Grid(alignment: .trailing, horizontalSpacing: Theme.Grid.x1, verticalSpacing: 0) {
             GridRow {
                 BoxScoreText("Goalies", style: .heading)
                     .gridColumnAlignment(.leading)
@@ -170,7 +174,8 @@ private struct HockeyGoalieTable: View {
 
 // MARK: - Soccer
 
-/// Both sides' lineups: the starting eleven, then the substitutes who came
+/// Both sides' lineups as one section of the sheet, the away side's then
+/// the home side's: the starting eleven, then the substitutes who came
 /// on, each marked with goals, cards and substitution minutes.
 ///
 /// A row opens the player's sheet through `onPlayer` (C-6).
@@ -178,55 +183,67 @@ struct SoccerLineupsView: View {
     let lineups: SoccerLineups
     var onPlayer: ((GameSheetPlayer) -> Void)? = nil
 
+    /// Away first, as the scoreboard reads.
+    private var sides: [SoccerLineups.Lineup] { [lineups.away, lineups.home] }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            ForEach(lineups.lineups) { lineup in
-                VStack(alignment: .leading, spacing: 6) {
-                    BoxScoreTeamTitle(lineup.formation.isEmpty
-                        ? lineup.name
-                        : "\(lineup.name) · \(lineup.formation)")
+        GameSheetSectionView("Lineups", identifier: "gameDetail.section.lineups") {
+            VStack(alignment: .leading, spacing: Theme.Grid.x2) {
+                ForEach(sides) { lineup in
+                    VStack(alignment: .leading, spacing: 0) {
+                        GroupHeader(lineup.name, detail: lineup.formation.isEmpty ? nil : lineup.formation)
 
-                    BoxScoreText("Starting XI", style: .heading)
-                    ForEach(lineup.starters) { player in
-                        SoccerLineupRow(player: player)
-                            .opensPlayerSheet(GameSheetPlayer(lineupRow: player), onPlayer: onPlayer)
-                    }
-
-                    if !lineup.substitutes.isEmpty {
-                        BoxScoreText("Substitutes", style: .heading)
-                            .padding(.top, 6)
-                        ForEach(lineup.substitutes) { player in
+                        BoxScoreText("Starting XI", style: .heading)
+                        ForEach(lineup.starters) { player in
                             SoccerLineupRow(player: player)
-                            .opensPlayerSheet(GameSheetPlayer(lineupRow: player), onPlayer: onPlayer)
+                                .opensPlayerSheet(GameSheetPlayer(lineupRow: player), onPlayer: onPlayer)
+                        }
+
+                        if !lineup.substitutes.isEmpty {
+                            BoxScoreText("Substitutes", style: .heading)
+                                .padding(.top, Theme.Grid.x1)
+                            ForEach(lineup.substitutes) { player in
+                                SoccerLineupRow(player: player)
+                                    .opensPlayerSheet(GameSheetPlayer(lineupRow: player), onPlayer: onPlayer)
+                            }
                         }
                     }
                 }
             }
+            .padding(.horizontal, Theme.Layout.cardPadding)
+            .padding(.vertical, Theme.Grid.x1)
         }
-        .padding(.top, 10)
     }
 }
 
-/// One player in a lineup: number, name, then what happened to them.
+/// One player in a lineup: number, name, then what happened to them. A
+/// row is a button where it has a player to open, so it is a full touch
+/// target tall.
 private struct SoccerLineupRow: View {
     let player: SoccerLineups.Player
 
-    @ScaledMetric(relativeTo: .caption2) private var jerseyWidth: CGFloat = 24
-    @ScaledMetric(relativeTo: .caption2) private var cardWidth: CGFloat = 8
-    @ScaledMetric(relativeTo: .caption2) private var cardHeight: CGFloat = 11
+    @ScaledMetric(relativeTo: .subheadline) private var jerseyWidth: CGFloat = 24
+    @ScaledMetric(relativeTo: .subheadline) private var cardWidth: CGFloat = 8
+    @ScaledMetric(relativeTo: .subheadline) private var cardHeight: CGFloat = 12
 
     var body: some View {
-        HStack(spacing: 6) {
-            BoxScoreText(player.jersey, style: .heading)
+        HStack(spacing: Theme.Grid.x1) {
+            Text(player.jersey)
+                .font(Theme.Typography.label)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Palette.metadata)
+                .lineLimit(1)
                 .frame(width: jerseyWidth, alignment: .trailing)
 
-            BoxScoreText(player.name)
+            Text(player.name)
+                .font(Theme.Typography.row)
+                .lineLimit(1)
 
-            Spacer(minLength: 4)
+            Spacer(minLength: Theme.Grid.half)
 
             ForEach(0 ..< player.goals, id: \.self) { _ in
                 Image(systemName: "soccerball")
-                    .font(.caption2)
+                    .font(.footnote)
                     .symbolRenderingMode(.hierarchical)
             }
             ForEach(0 ..< player.yellowCards, id: \.self) { _ in
@@ -240,18 +257,23 @@ private struct SoccerLineupRow: View {
                 // A starter taken off, or a substitute brought on.
                 let cameOn = !player.starter
                 Image(systemName: cameOn ? "arrow.up" : "arrow.down")
-                    .font(.caption2.bold())
+                    .font(.footnote.bold())
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(cameOn ? Color.green : Color.red)
-                BoxScoreText(player.substitutedAt, style: .heading)
+                Text(player.substitutedAt)
+                    .font(Theme.Typography.label)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Palette.metadata)
+                    .lineLimit(1)
             } else if player.starter && player.subbedOut {
                 // Taken off, though the feed gives no minute.
                 Image(systemName: "arrow.down")
-                    .font(.caption2.bold())
+                    .font(.footnote.bold())
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(Color.red)
             }
         }
+        .frame(minHeight: Theme.Layout.Row.single)
         // One element that says what the ball, the cards and the arrow
         // show, which colour and shape alone told before (D-6).
         .accessibilityElement(children: .combine)
@@ -261,7 +283,7 @@ private struct SoccerLineupRow: View {
     /// A referee's card, drawn as a glyph: its corner is part of the
     /// drawing at this size, not a surface radius, so not a `Theme.Radius`.
     private func card(_ color: Color) -> some View {
-        RoundedRectangle(cornerRadius: 1.5)
+        RoundedRectangle(cornerRadius: 2)
             .fill(color)
             .frame(width: cardWidth, height: cardHeight)
     }
@@ -431,26 +453,12 @@ extension View {
 
 // MARK: - Shared cells
 
-/// A team's name above its tables.
-private struct BoxScoreTeamTitle: View {
-    let text: String
-
-    init(_ text: String) {
-        self.text = text
-    }
-
-    var body: some View {
-        Text(text)
-            .font(.headline)
-    }
-}
-
-/// One cell of a box-score table.
+/// One cell of a box-score table, a dense row tall.
 private struct BoxScoreText: View {
     enum Style {
         /// A figure or a name.
         case body
-        /// A column heading, or a detail beside a name.
+        /// A column heading, or a group's label.
         case heading
         /// A figure that sums up its row: a total, points, saves.
         case emphasis
@@ -464,15 +472,27 @@ private struct BoxScoreText: View {
         self.style = style
     }
 
+    /// Figures and names at 13 pt, so nothing a reader came for is smaller;
+    /// headings a size under them.
+    private var font: Font {
+        switch style {
+        case .body:
+            return Theme.Typography.metadata.monospacedDigit()
+        case .heading:
+            return Theme.Typography.label
+        case .emphasis:
+            return Theme.Typography.metadata.bold().monospacedDigit()
+        }
+    }
+
     var body: some View {
         // At accessibility sizes the tables scroll sideways, so a cell only
         // trims a little at the larger standard sizes (D-4: no lower than 0.8).
         Text(text)
-            .font(style == .heading ? .caption2 : Theme.Typography.caption)
-            .fontWeight(style == .body ? .regular : .bold)
+            .font(font)
             .foregroundStyle(style == .heading ? Theme.Palette.metadata : Color.primary)
-            .monospacedDigit()
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+            .frame(minHeight: Theme.Layout.Row.dense)
     }
 }

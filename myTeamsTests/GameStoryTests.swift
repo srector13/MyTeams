@@ -417,22 +417,22 @@ struct GameSheetTimelineLineTests {
 
     @Test("Five events show by default, the latest; all of them once expanded")
     func collapsedTimeline() {
-        #expect(GameStoryView.collapsedCount == 5)
+        #expect(GameTimelineSection.collapsedCount == 5)
         let events = (1...11).map { event("\($0)") }
-        #expect(GameStoryView.visibleEvents(events, showsAll: false).map(\.id) == ["7", "8", "9", "10", "11"])
-        #expect(GameStoryView.visibleEvents(events, showsAll: true).count == 11)
+        #expect(GameTimelineSection.visibleEvents(events, showsAll: false).map(\.id) == ["7", "8", "9", "10", "11"])
+        #expect(GameTimelineSection.visibleEvents(events, showsAll: true).count == 11)
         // No more than five: nothing to collapse.
         let short = Array(events.prefix(5))
-        #expect(GameStoryView.visibleEvents(short, showsAll: false).count == 5)
+        #expect(GameTimelineSection.visibleEvents(short, showsAll: false).count == 5)
     }
 
     @Test("Score deltas only where a score can be worth more than one")
     func pointDeltas() {
-        #expect(GameStoryView.showsPointDeltas(.football))
-        #expect(GameStoryView.showsPointDeltas(.basketball))
-        #expect(GameStoryView.showsPointDeltas(.baseball))
-        #expect(!GameStoryView.showsPointDeltas(.soccer))
-        #expect(!GameStoryView.showsPointDeltas(.hockey))
+        #expect(GameTimelineSection.showsPointDeltas(.football))
+        #expect(GameTimelineSection.showsPointDeltas(.basketball))
+        #expect(GameTimelineSection.showsPointDeltas(.baseball))
+        #expect(!GameTimelineSection.showsPointDeltas(.soccer))
+        #expect(!GameTimelineSection.showsPointDeltas(.hockey))
     }
 
     @Test("Soccer minutes take a prime")
@@ -444,7 +444,7 @@ struct GameSheetTimelineLineTests {
     }
 
     /// epl_summary_final_401879301: Arsenal (home) 3–0 Coventry City.
-    @Test("EPL: one line per goal or card, the followed team's score first")
+    @Test("EPL: one line per goal or card, the away side's score first")
     func eplLines() throws {
         let story = try story("epl_summary_final_401879301")
         let timeline = story.timeline
@@ -452,22 +452,20 @@ struct GameSheetTimelineLineTests {
         let goal = try #require(timeline.first)
         #expect(goal.athleteNames == ["Kai Havertz", "Riccardo Calafiori"])
         #expect(goal.detail == "")
-        let home = SoccerEventLine(event: goal, teamAbbreviation: story.abbreviation(teamID: goal.teamID), followedIsHome: true)
-        #expect(home.minute == "15\u{2032}")
-        #expect(home.glyph == .goal)
-        #expect(home.title == "Kai Havertz")
-        #expect(home.caption == "Assist Riccardo Calafiori · ARS")
-        #expect(home.score == "1–0")
-        // Followed from Coventry's side, the same goal reads 0–1.
-        let away = SoccerEventLine(event: goal, teamAbbreviation: "ARS", followedIsHome: false)
-        #expect(away.score == "0–1")
+        let first = SoccerEventLine(event: goal, teamAbbreviation: story.abbreviation(teamID: goal.teamID))
+        #expect(first.minute == "15\u{2032}")
+        #expect(first.glyph == .goal)
+        #expect(first.title == "Kai Havertz")
+        #expect(first.caption == "Assist Riccardo Calafiori · ARS")
+        // Coventry are away, so their score leads, as on the scoreboard.
+        #expect(first.score == "0–1")
 
-        let saka = SoccerEventLine(event: timeline[1], teamAbbreviation: "ARS", followedIsHome: true)
+        let saka = SoccerEventLine(event: timeline[1], teamAbbreviation: "ARS")
         #expect(saka.title == "Bukayo Saka")
         #expect(saka.caption == "ARS")
-        #expect(saka.score == "2–0")
+        #expect(saka.score == "0–2")
 
-        let card = SoccerEventLine(event: timeline[2], teamAbbreviation: story.abbreviation(teamID: timeline[2].teamID), followedIsHome: true)
+        let card = SoccerEventLine(event: timeline[2], teamAbbreviation: story.abbreviation(teamID: timeline[2].teamID))
         #expect(card.minute == "27\u{2032}")
         #expect(card.glyph == .yellowCard)
         #expect(card.title == "Caleb Yirenkyi")
@@ -484,11 +482,11 @@ struct GameSheetTimelineLineTests {
         let timeline = try story("bundes_summary_final_401884790").timeline
         let penalty = try #require(timeline.first { $0.detail == "Penalty" })
         #expect(penalty.clock == "39'")
-        #expect(SoccerEventLine(event: penalty, teamAbbreviation: "MUN", followedIsHome: true).caption == "Penalty · MUN")
+        #expect(SoccerEventLine(event: penalty, teamAbbreviation: "MUN").caption == "Penalty · MUN")
 
         let header = try #require(timeline.first { $0.detail == "Header" })
         #expect(header.clock == "54'")
-        let line = SoccerEventLine(event: header, teamAbbreviation: "MUN", followedIsHome: true)
+        let line = SoccerEventLine(event: header, teamAbbreviation: "MUN")
         #expect(line.title == "Harry Kane")
         #expect(line.caption == "Header · assist Michael Olise · MUN")
     }
@@ -499,18 +497,124 @@ struct GameSheetTimelineLineTests {
         goal.clock = "3'"
         goal.homeScore = 0
         goal.awayScore = 1
-        let line = SoccerEventLine(event: goal, teamAbbreviation: "", followedIsHome: false)
+        let line = SoccerEventLine(event: goal, teamAbbreviation: "")
         #expect(line.title == "Goal")
         #expect(line.caption == "")
         #expect(line.score == "1–0")
     }
 
-    @Test("Other sports' running scores read the followed team's first")
-    func teamFirstScores() throws {
-        // Colts (away) scored first at Arrowhead: 0–7 for the Chiefs.
+    @Test("Other sports' running scores read the away side's first")
+    func awayFirstScores() throws {
+        // Colts (away) scored first at Arrowhead: 7–0, away then home.
         let first = try #require(try story("chiefs_summary_final_401872945").timeline.first)
-        #expect(teamFirstRunningScore(first, followedIsHome: true) == "0–7")
-        #expect(teamFirstRunningScore(first, followedIsHome: false) == "7–0")
+        #expect(awayFirstRunningScore(first) == "7–0")
+        // A card carries no score.
+        #expect(awayFirstRunningScore(event("card")) == nil)
+    }
+}
+
+// MARK: - The sheet's header and section order
+
+@Suite("Game sheet header")
+struct GameSheetHeaderTests {
+    @Test("A start time splits into its digits and its day period")
+    func kickoffFigure() {
+        let twelveHour = GameDetailView.kickoffFigure("8:25 PM")
+        #expect(twelveHour.value == "8:25")
+        #expect(twelveHour.unit == "PM")
+        // The narrow no-break space the system's time formats use.
+        let narrow = GameDetailView.kickoffFigure("12:20\u{202F}AM")
+        #expect(narrow.value == "12:20")
+        #expect(narrow.unit == "AM")
+        let twentyFourHour = GameDetailView.kickoffFigure("20:25")
+        #expect(twentyFourHour.value == "20:25")
+        #expect(twentyFourHour.unit == nil)
+        // A locale that writes the day period first.
+        let leading = GameDetailView.kickoffFigure("PM 8:25")
+        #expect(leading.value == "8:25")
+        #expect(leading.unit == "PM")
+        let word = GameDetailView.kickoffFigure("TBD")
+        #expect(word.value == "TBD")
+        #expect(word.unit == nil)
+    }
+
+    @Test("The winner is picked out only once the game is over")
+    func winner() {
+        #expect(GameDetailView.winner(away: "6", home: "22", completed: true) == .home)
+        #expect(GameDetailView.winner(away: "30", home: "27", completed: true) == .away)
+        #expect(GameDetailView.winner(away: "2", home: "2", completed: true) == nil)
+        #expect(GameDetailView.winner(away: "14", home: "7", completed: false) == nil)
+        #expect(GameDetailView.winner(away: "", home: "7", completed: true) == nil)
+    }
+
+    @Test("The kicker says what the game is part of and where it stands")
+    func eyebrow() {
+        #expect(GameDetailView.eyebrow(phase: .final, competition: "Week 6", liveStage: nil, finalLabel: "Final") == "Week 6 · Final")
+        #expect(GameDetailView.eyebrow(phase: .upcoming, competition: "Week 7", liveStage: nil, finalLabel: "Final") == "Week 7")
+        #expect(GameDetailView.eyebrow(phase: .live, competition: "Week 7", liveStage: "2nd Quarter · 14:14", finalLabel: "Final") == "Live · 2nd Quarter · 14:14")
+        // No period from the feed: "Live" alone, never an empty part.
+        #expect(GameDetailView.eyebrow(phase: .live, competition: "MLS", liveStage: nil, finalLabel: "Final") == "Live")
+        #expect(GameDetailView.eyebrow(phase: .postponed, competition: "MLB", liveStage: nil, finalLabel: "Final") == "MLB · Postponed")
+        #expect(GameDetailView.eyebrow(phase: .cancelled, competition: "", liveStage: nil, finalLabel: "Final") == "Canceled")
+    }
+
+    @Test("A final's label keeps the feed's word for how it ended")
+    func finalLabel() {
+        #expect(GameDetailView.finalLabel(detail: "Final") == "Final")
+        #expect(GameDetailView.finalLabel(detail: "Final/OT") == "Final/OT")
+        #expect(GameDetailView.finalLabel(detail: " Final/SO ") == "Final/SO")
+        // Soccer's "FT", and a status taken from the schedule feed.
+        #expect(GameDetailView.finalLabel(detail: "FT") == "Final")
+        #expect(GameDetailView.finalLabel(detail: "") == "Final")
+    }
+
+    @Test("The result line names the winner, or the league's word for a level game")
+    func resultLine() {
+        #expect(GameDetailView.resultLine(awayName: "Chargers", homeName: "Chiefs", away: "6", home: "22", drawLabel: "Tie") == "Chiefs won")
+        #expect(GameDetailView.resultLine(awayName: "Colts", homeName: "Chiefs", away: "33", home: "30", drawLabel: "Tie") == "Colts won")
+        #expect(GameDetailView.resultLine(awayName: "Austin", homeName: "Sporting", away: "1", home: "1", drawLabel: "Draw") == "Draw")
+        #expect(GameDetailView.resultLine(awayName: "Austin", homeName: "Sporting", away: "", home: "1", drawLabel: "Draw") == nil)
+        #expect(GameDetailView.resultLine(awayName: "", homeName: "Sporting", away: "2", home: "1", drawLabel: "Draw") == nil)
+    }
+
+    @Test("The header's collapse moves in twentieths and stops at its ends")
+    func collapseSteps() {
+        // 280 pt of header under a 68 pt band: 212 pt of travel.
+        #expect(GameDetailView.collapseStep(offset: 0, headerHeight: 280, barHeight: 68) == 0)
+        #expect(GameDetailView.collapseStep(offset: -40, headerHeight: 280, barHeight: 68) == 0)
+        #expect(GameDetailView.collapseStep(offset: 106, headerHeight: 280, barHeight: 68) == 0.5)
+        #expect(GameDetailView.collapseStep(offset: 108, headerHeight: 280, barHeight: 68) == 0.5)
+        #expect(GameDetailView.collapseStep(offset: 212, headerHeight: 280, barHeight: 68) == 1)
+        #expect(GameDetailView.collapseStep(offset: 900, headerHeight: 280, barHeight: 68) == 1)
+        // Before the header has been measured there is nothing to collapse.
+        #expect(GameDetailView.collapseStep(offset: 0, headerHeight: 0, barHeight: 68) == 0)
+    }
+}
+
+@Suite("Game sheet section order")
+struct GameSheetSectionOrderTests {
+    @Test("A finished game leads with its figures, then how it went")
+    func finalOrder() {
+        #expect(GameSheetSection.order(for: .final) == [.linescore, .teamStats, .timeline, .winProbability, .boxScore, .injuries])
+    }
+
+    @Test("A game under way leads with how it is going")
+    func liveOrder() {
+        #expect(GameSheetSection.order(for: .live) == [.linescore, .timeline, .winProbability, .teamStats, .boxScore, .injuries])
+    }
+
+    @Test("A game still to come has injuries first")
+    func upcomingOrder() {
+        #expect(GameSheetSection.order(for: .upcoming).first == .injuries)
+    }
+
+    @Test("Every phase lists every section once", arguments: [
+        GameSheetPhase.upcoming, .live, .final, .cancelled, .postponed,
+    ])
+    func complete(phase: GameSheetPhase) {
+        let order = GameSheetSection.order(for: phase)
+        #expect(order.count == GameSheetSection.allCases.count)
+        #expect(Set(order) == Set(GameSheetSection.allCases))
     }
 }
 

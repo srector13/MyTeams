@@ -9,22 +9,22 @@
 import Charts
 import SwiftUI
 
-/// A game sheet's "story" (R-2), between the scoreboard and the box score:
-/// the scoring timeline, the followed team's win probability, and each
-/// team's injury report. A part the summary doesn't carry draws nothing.
+// A game sheet's "story" (R-2), from the summary the sheet already polls:
+// the scoring timeline, the followed team's win probability, and each
+// team's injury report. Each is a section of its own (`GameSheetSectionView`:
+// a heading on the page over one card), which the sheet orders by the
+// game's phase and leaves out when the summary carries none of it.
+
+// MARK: - Timeline
+
+/// The timeline's section: the latest scoring plays (in soccer, goals and
+/// cards), with the rest behind "Show all".
 ///
-/// A timeline row naming a player the sheet's own tables list opens their
-/// sheet through `onPlayer` (C-6); `player` resolves the athlete id.
-struct GameStoryView: View {
+/// A row naming a player the sheet's own tables list opens their sheet
+/// through `onPlayer` (C-6); `player` resolves the athlete id.
+struct GameTimelineSection: View {
     let story: GameStory
     let league: LeagueDescriptor
-    /// Whether the followed team is the home side: the win probability is
-    /// drawn for the followed team, whichever side it is, and every running
-    /// score reads the followed team's first (F5).
-    var followedIsHome = true
-    /// The followed team's accent (`TeamColors.accent(for:)`, F3), which
-    /// draws the win-probability line (G4).
-    var accent: Color = .accentColor
     var player: (String) -> GameSheetPlayer? = { _ in nil }
     var onPlayer: ((GameSheetPlayer) -> Void)? = nil
 
@@ -34,41 +34,13 @@ struct GameStoryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsAllEvents = false
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            if !story.timeline.isEmpty {
-                timeline
-            }
-            if story.winProbability.count > 1 {
-                WinProbabilityStrip(
-                    points: story.winProbability,
-                    marks: WinProbabilityMarks(
-                        starts: story.winProbabilityPeriodStarts,
-                        pointCount: story.winProbability.count,
-                        style: league.periodStyle
-                    ),
-                    followedIsHome: followedIsHome,
-                    abbreviation: followedIsHome ? story.homeAbbreviation : story.awayAbbreviation,
-                    accent: accent
-                )
-            }
-            let reports = story.injuries.filter { !$0.injuries.isEmpty }
-            if !reports.isEmpty {
-                injuries(reports)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    // MARK: - Timeline
-
     /// The events a timeline of `events` shows: the latest `limit` while
     /// collapsed, and every one once expanded or when there are no more
     /// than `limit` (G3).
     nonisolated static func visibleEvents(
         _ events: [TimelineEvent],
         showsAll: Bool,
-        limit: Int = GameStoryView.collapsedCount
+        limit: Int = GameTimelineSection.collapsedCount
     ) -> [TimelineEvent] {
         guard !showsAll, events.count > limit else { return events }
         return Array(events.suffix(limit))
@@ -90,35 +62,38 @@ struct GameStoryView: View {
         Self.visibleEvents(story.timeline, showsAll: showsAllEvents)
     }
 
-    private var timeline: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-                sectionTitle("Timeline")
-                Spacer(minLength: Theme.Spacing.s)
-                if story.timeline.count > Self.collapsedCount {
-                    // Expands in place, so a plain text button rather than
-                    // the "See All ›" that opens another screen (F6).
-                    Button(toggleTitle) {
-                        withAnimation(Theme.Motion.animation(Theme.Motion.stateChange, reduceMotion: reduceMotion)) {
-                            showsAllEvents.toggle()
-                        }
+    var body: some View {
+        GameSheetSectionView("Timeline", identifier: "gameDetail.section.timeline") {
+            if story.timeline.count > Self.collapsedCount {
+                // Expands in place, so no chevron: that is for a link
+                // that opens another screen (F6).
+                HeaderLink(toggleTitle, showsChevron: false, identifier: "gameDetail.timeline.toggle") {
+                    withAnimation(Theme.Motion.animation(Theme.Motion.stateChange, reduceMotion: reduceMotion)) {
+                        showsAllEvents.toggle()
                     }
-                    .buttonStyle(.borderless)
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                    .accessibilityIdentifier("gameDetail.timeline.toggle")
                 }
             }
+        } content: {
+            rows
+        }
+    }
 
-            ForEach(shownEvents) { event in
+    private var rows: some View {
+        let events = shownEvents
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(events) { event in
                 eventRow(event)
+                    .padding(.vertical, Theme.Grid.x1)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Layout.Row.double, alignment: .leading)
                     .opensPlayerSheet(event.athleteIDs.lazy.compactMap(player).first, onPlayer: onPlayer)
 
-                if event.id != shownEvents.last?.id {
+                if event.id != events.last?.id {
                     Divider()
                 }
             }
         }
+        .padding(.horizontal, Theme.Layout.cardPadding)
+        .padding(.vertical, Theme.Grid.x1)
     }
 
     /// Soccer's one-line goal or card (G6); every other sport's scoring
@@ -127,17 +102,12 @@ struct GameStoryView: View {
     private func eventRow(_ event: TimelineEvent) -> some View {
         let abbreviation = story.abbreviation(teamID: event.teamID)
         if league.kind == .soccer {
-            SoccerEventRow(line: SoccerEventLine(
-                event: event,
-                teamAbbreviation: abbreviation,
-                followedIsHome: followedIsHome
-            ))
+            SoccerEventRow(line: SoccerEventLine(event: event, teamAbbreviation: abbreviation))
         } else {
             TimelineRow(
                 event: event,
                 periodLabel: periodLabel(event),
                 teamAbbreviation: abbreviation,
-                followedIsHome: followedIsHome,
                 showsPoints: Self.showsPointDeltas(league.kind)
             )
         }
@@ -149,57 +119,64 @@ struct GameStoryView: View {
         guard league.kind != .soccer, event.period > 0 else { return "" }
         return league.liveCardPeriodLabel(String(event.period))
     }
+}
 
-    // MARK: - Injuries
+// MARK: - Injuries
 
-    private func injuries(_ reports: [TeamInjuries]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            sectionTitle("Injuries")
+/// The injuries' section: each team's report behind its name, closed until
+/// asked for. `reports` are the teams with anyone on theirs.
+struct GameInjuriesSection: View {
+    let reports: [TeamInjuries]
 
-            ForEach(reports) { report in
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                        ForEach(report.injuries) { injury in
-                            InjuryRow(injury: injury)
+    var body: some View {
+        GameSheetSectionView("Injuries", identifier: "gameDetail.section.injuries") {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(reports) { report in
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(report.injuries) { injury in
+                                InjuryRow(injury: injury)
+                            }
                         }
+                    } label: {
+                        Text("\(report.name) (\(report.injuries.count))")
+                            .font(Theme.Typography.groupLabel)
+                            .foregroundStyle(Color.primary)
+                            .multilineTextAlignment(.leading)
+                            .frame(minHeight: Theme.Layout.Row.single)
                     }
-                    .padding(.top, Theme.Spacing.xs)
-                } label: {
-                    Text("\(report.name) (\(report.injuries.count))")
-                        .font(.subheadline.bold())
-                }
-                .accessibilityIdentifier("gameDetail.injuries.\(report.id)")
-            }
-        }
-    }
+                    .tint(Theme.Palette.link)
+                    .accessibilityIdentifier("gameDetail.injuries.\(report.id)")
 
-    private func sectionTitle(_ text: String) -> some View {
-        Text(text)
-            .font(.headline)
-            .accessibilityAddTraits(.isHeader)
+                    if report.id != reports.last?.id {
+                        Divider()
+                    }
+                }
+            }
+            .padding(.horizontal, Theme.Layout.cardPadding)
+            .padding(.vertical, Theme.Grid.x1)
+        }
     }
 }
 
 // MARK: - Rows
 
-/// The running score after an event, the followed team's first with an en
-/// dash (F5): "7–10"; `nil` for an event with no score (a card).
-func teamFirstRunningScore(_ event: TimelineEvent, followedIsHome: Bool) -> String? {
+/// The running score after an event as the sheet's scoreboard reads it,
+/// the away side's first with an en dash: "7–10"; `nil` for an event with
+/// no score (a card).
+func awayFirstRunningScore(_ event: TimelineEvent) -> String? {
     guard let home = event.homeScore, let away = event.awayScore else { return nil }
-    return followedIsHome
-        ? ScoreLine.score(team: "\(home)", opponent: "\(away)")
-        : ScoreLine.score(team: "\(away)", opponent: "\(home)")
+    return "\(away)\(ScoreLine.separator)\(home)"
 }
 
 /// One scoring play: the team, period and clock, what happened, and the
-/// score after, the followed team's first.
+/// score after, the away side's first.
 private struct TimelineRow: View {
     let event: TimelineEvent
     let periodLabel: String
     let teamAbbreviation: String
-    let followedIsHome: Bool
     /// Whether to show the points the play added. See
-    /// `GameStoryView.showsPointDeltas(_:)`.
+    /// `GameTimelineSection.showsPointDeltas(_:)`.
     let showsPoints: Bool
 
     private var when: String {
@@ -207,24 +184,25 @@ private struct TimelineRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Grid.x1) {
+            VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
                 Text([teamAbbreviation, when].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(Theme.Typography.footnote)
+                    .font(Theme.Typography.metadata)
                     .foregroundStyle(Theme.Palette.metadata)
                 Text(event.text)
-                    .font(.subheadline)
+                    .font(Theme.Typography.row)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if let score = teamFirstRunningScore(event, followedIsHome: followedIsHome) {
-                VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
+            if let score = awayFirstRunningScore(event) {
+                VStack(alignment: .trailing, spacing: Theme.Grid.textPair) {
                     Text(score)
-                        .font(.body.bold().monospacedDigit())
+                        .font(Theme.Typography.rowFigure)
                     if showsPoints, let points = event.points, points > 0 {
                         Text("+\(points)")
-                            .font(Theme.Typography.caption.bold().monospacedDigit())
+                            .font(Theme.Typography.label)
+                            .monospacedDigit()
                             .foregroundStyle(Theme.Palette.metadata)
                     }
                 }
@@ -237,8 +215,9 @@ private struct TimelineRow: View {
 /// One soccer event as its timeline line reads it (G6): the minute, a
 /// glyph for the goal or card, the player in bold, a caption ("Assist
 /// Andy Nájar · NSH", "Header · assist … · NSH", "Yellow card · NSH") and,
-/// for a goal, the running score with the followed team's first. ESPN's
-/// long commentary is left out. Pure, so the tests drive it.
+/// for a goal, the running score with the away side's first, as the
+/// sheet's scoreboard reads. ESPN's long commentary is left out. Pure, so
+/// the tests drive it.
 struct SoccerEventLine: Equatable {
     enum Glyph: Equatable {
         case goal
@@ -255,11 +234,11 @@ struct SoccerEventLine: Equatable {
     /// The goal's kind and assist, or the card, then the team; empty when
     /// there is none of those.
     var caption: String
-    /// The score after a goal, the followed team's first: "0–1". `nil` for
-    /// a card.
+    /// The score after a goal, the away side's first: "0–1". `nil` for a
+    /// card.
     var score: String?
 
-    init(event: TimelineEvent, teamAbbreviation: String, followedIsHome: Bool) {
+    init(event: TimelineEvent, teamAbbreviation: String) {
         minute = TimelineEvent.soccerMinute(event.clock)
         let what: String
         switch event.kind {
@@ -292,7 +271,7 @@ struct SoccerEventLine: Equatable {
         let team = teamAbbreviation.trimmingCharacters(in: .whitespaces)
         if !team.isEmpty { parts.append(team) }
         caption = parts.joined(separator: " · ")
-        score = event.kind == .score ? teamFirstRunningScore(event, followedIsHome: followedIsHome) : nil
+        score = event.kind == .score ? awayFirstRunningScore(event) : nil
     }
 
     /// What VoiceOver reads: "Goal, minute 10, Hany Mukhtar, Assist Andy
@@ -315,13 +294,14 @@ struct SoccerEventLine: Equatable {
 private struct SoccerEventRow: View {
     let line: SoccerEventLine
 
-    @ScaledMetric(relativeTo: .subheadline) private var minuteWidth: CGFloat = 44
-    @ScaledMetric(relativeTo: .subheadline) private var glyphSize: CGFloat = 20
+    @ScaledMetric(relativeTo: .subheadline) private var minuteWidth: CGFloat = 40
+    @ScaledMetric(relativeTo: .subheadline) private var glyphSize: CGFloat = 24
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.m) {
+        HStack(alignment: .center, spacing: Theme.Grid.x1) {
             Text(line.minute)
-                .font(.subheadline.bold().monospacedDigit())
+                .font(Theme.Typography.rowEmphasized)
+                .monospacedDigit()
                 .foregroundStyle(Theme.Palette.metadata)
                 .lineLimit(1)
                 .frame(minWidth: minuteWidth, alignment: .leading)
@@ -329,13 +309,13 @@ private struct SoccerEventRow: View {
             glyph
                 .frame(width: glyphSize, height: glyphSize)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
                 Text(line.title)
-                    .font(.body.bold())
+                    .font(Theme.Typography.headline)
                     .fixedSize(horizontal: false, vertical: true)
                 if !line.caption.isEmpty {
                     Text(line.caption)
-                        .font(Theme.Typography.footnote)
+                        .font(Theme.Typography.metadata)
                         .foregroundStyle(Theme.Palette.metadata)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -344,11 +324,10 @@ private struct SoccerEventRow: View {
 
             if let score = line.score {
                 Text(score)
-                    .font(.body.bold().monospacedDigit())
+                    .font(Theme.Typography.rowFigure)
                     .lineLimit(1)
             }
         }
-        .padding(.vertical, Theme.Spacing.xs)
         // One element that says what the ball and the card's colour show.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.accessibilityText)
@@ -373,7 +352,7 @@ private struct SoccerEventRow: View {
     private func card(_ color: Color) -> some View {
         RoundedRectangle(cornerRadius: 2)
             .fill(color)
-            .frame(width: glyphSize * 0.55, height: glyphSize * 0.8)
+            .frame(width: glyphSize * 0.5, height: glyphSize * 0.75)
     }
 }
 
@@ -386,13 +365,13 @@ private struct InjuryRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
             HStack(alignment: .firstTextBaseline) {
                 Text(injury.position.isEmpty ? injury.name : "\(injury.name), \(injury.position)")
-                    .font(Theme.Typography.caption.bold())
-                Spacer(minLength: Theme.Spacing.s)
+                    .font(Theme.Typography.rowEmphasized)
+                Spacer(minLength: Theme.Grid.x1)
                 Text(injury.status)
-                    .font(Theme.Typography.caption.bold())
+                    .font(Theme.Typography.row)
                     .foregroundStyle(Theme.Palette.metadata)
             }
             let extra = [
@@ -401,10 +380,12 @@ private struct InjuryRow: View {
             ].filter { !$0.isEmpty }.joined(separator: " · ")
             if !extra.isEmpty {
                 Text(extra)
-                    .font(Theme.Typography.caption)
+                    .font(Theme.Typography.metadata)
                     .foregroundStyle(Theme.Palette.metadata)
             }
         }
+        .padding(.vertical, Theme.Grid.x1)
+        .frame(maxWidth: .infinity, minHeight: Theme.Layout.Row.single, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
@@ -486,26 +467,40 @@ struct WinProbabilityMarks: Equatable {
     }
 }
 
-/// The followed team's chance of winning over the game's plays, 0–100%,
-/// with an even-odds rule at 50%, drawn in the team's accent with the
-/// periods marked beneath (G4). The feed gives the home side's chance: an
-/// away team's is its complement.
-private struct WinProbabilityStrip: View {
-    let points: [WinProbabilityPoint]
-    let marks: WinProbabilityMarks
-    let followedIsHome: Bool
-    /// The followed team's abbreviation, or empty.
-    let abbreviation: String
-    /// The followed team's accent, for the line.
-    let accent: Color
+/// The win probability's section: the followed team's chance of winning
+/// over the game's plays, 0–100%, with an even-odds rule at 50%, drawn in
+/// the team's accent with the periods marked beneath (G4). The feed gives
+/// the home side's chance: an away team's is its complement.
+struct WinProbabilitySection: View {
+    let story: GameStory
+    let league: LeagueDescriptor
+    /// Whether the followed team is the home side: the chance drawn is the
+    /// followed team's, whichever side it is.
+    var followedIsHome = true
+    /// The followed team's accent (`TeamColors.accent(for:)`, F3), for the
+    /// line.
+    var accent: Color = .accentColor
 
-    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 120
+    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 128
 
-    private var title: String {
+    private var points: [WinProbabilityPoint] { story.winProbability }
+
+    private var marks: WinProbabilityMarks {
+        WinProbabilityMarks(
+            starts: story.winProbabilityPeriodStarts,
+            pointCount: story.winProbability.count,
+            style: league.periodStyle
+        )
+    }
+
+    /// Whose chance the line is: the followed team's abbreviation, or its
+    /// side where the summary gave none.
+    private var teamLabel: String {
+        let abbreviation = followedIsHome ? story.homeAbbreviation : story.awayAbbreviation
         if abbreviation.isEmpty {
-            return followedIsHome ? "Home win probability" : "Away win probability"
+            return followedIsHome ? "Home" : "Away"
         }
-        return "\(abbreviation) win probability"
+        return abbreviation
     }
 
     /// The followed team's chance after `point`, from 0 to 1.
@@ -521,62 +516,67 @@ private struct WinProbabilityStrip: View {
     private var lastX: Double { Double(max(points.count - 1, 1)) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack {
-                Text(title)
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Text("\(latest)%")
-                    .font(.subheadline.bold().monospacedDigit())
-            }
+        GameSheetSectionView("Win Probability", identifier: "gameDetail.section.winProbability") {
+            VStack(alignment: .leading, spacing: Theme.Layout.groupGap) {
+                GroupHeader(teamLabel) {
+                    Text("\(latest)%")
+                        .font(Theme.Typography.figure)
+                }
 
-            Chart {
-                RuleMark(y: .value("Even", 50.0))
-                    .foregroundStyle(Color.secondary.opacity(0.5))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                ForEach(points) { point in
-                    LineMark(
-                        x: .value("Play", Double(point.index)),
-                        y: .value("Win %", chance(point) * 100)
-                    )
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(accent)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                chart
+            }
+            .padding(.horizontal, Theme.Layout.cardPadding)
+            .padding(.top, Theme.Grid.x1)
+            .padding(.bottom, Theme.Layout.cardPadding)
+        }
+    }
+
+    private var chart: some View {
+        Chart {
+            RuleMark(y: .value("Even", 50.0))
+                .foregroundStyle(Color.secondary.opacity(0.5))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            ForEach(points) { point in
+                LineMark(
+                    x: .value("Play", Double(point.index)),
+                    y: .value("Win %", chance(point) * 100)
+                )
+                .interpolationMethod(.monotone)
+                .foregroundStyle(accent)
+                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .chartYScale(domain: 0...100)
+        .chartXScale(domain: 0...lastX)
+        .chartXAxis {
+            // A rule where each period after the first begins…
+            AxisMarks(values: marks.boundaries) { _ in
+                AxisGridLine()
+            }
+            // …and each period's name under the middle of its stretch.
+            AxisMarks(values: marks.centers) { value in
+                AxisValueLabel {
+                    Text(marks.label(at: value.index))
+                        .font(Theme.Typography.label)
+                        .foregroundStyle(Theme.Palette.metadata)
                 }
             }
-            .chartYScale(domain: 0...100)
-            .chartXScale(domain: 0...lastX)
-            .chartXAxis {
-                // A rule where each period after the first begins…
-                AxisMarks(values: marks.boundaries) { _ in
-                    AxisGridLine()
-                }
-                // …and each period's name under the middle of its stretch.
-                AxisMarks(values: marks.centers) { value in
-                    AxisValueLabel {
-                        Text(marks.label(at: value.index))
-                            .font(Theme.Typography.caption)
+        }
+        .chartYAxis {
+            AxisMarks(values: [0.0, 50.0, 100.0]) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let pct = value.as(Double.self) {
+                        Text("\(Int(pct))%")
+                            .font(Theme.Typography.label)
                             .foregroundStyle(Theme.Palette.metadata)
                     }
                 }
             }
-            .chartYAxis {
-                AxisMarks(values: [0.0, 50.0, 100.0]) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let pct = value.as(Double.self) {
-                            Text("\(Int(pct))%")
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.Palette.metadata)
-                        }
-                    }
-                }
-            }
-            .frame(height: height)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title)
-            .accessibilityValue("\(latest)% after the latest play")
         }
+        .frame(height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(teamLabel) win probability")
+        .accessibilityValue("\(latest)% after the latest play")
     }
 }
