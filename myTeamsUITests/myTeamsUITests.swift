@@ -603,6 +603,63 @@ final class myTeamsUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["teamPage.header"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    /// A team's crest is a link to its page. On a game's sheet the
+    /// opponent's crest closes the sheet (and the full schedule under it,
+    /// when the game was opened from there) and opens the opponent's page
+    /// over the one on screen, with the follow button a team that isn't
+    /// followed gets; the page's own team's crest only closes the sheet.
+    ///
+    /// The crests aren't accessibility elements, so each is tapped where
+    /// the sheet's hero draws it: the away side's at its leading edge and
+    /// the home side's at its trailing edge, level with the score. One of
+    /// the two is the opponent's.
+    @MainActor
+    func testOpponentCrestOpensItsTeam() throws {
+        let app = launchWithFixtures()
+        openFirstTeam(app)
+
+        let follow = app.buttons["teamPage.follow"].firstMatch
+        let hero = app.descendants(matching: .any)["gameDetail.hero"].firstMatch
+        let cards = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "schedule.game."))
+        let fullCards = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "schedule.full.game."))
+        let complete = app.descendants(matching: .any)["schedule.seasonComplete"].firstMatch
+        let full = app.buttons["schedule.full"].firstMatch
+
+        for side in [0.1, 0.9] where !follow.exists {
+            // A game's sheet: from the page's cards, or, for a finished
+            // season, from the full schedule behind "Season complete".
+            for _ in 0..<15 where !cards.firstMatch.exists && !complete.exists {
+                _ = cards.firstMatch.waitForExistence(timeout: 1)
+            }
+            var card = cards.firstMatch
+            if !card.exists {
+                XCTAssertTrue(full.waitForExistence(timeout: 5), "A finished season offers no full schedule.")
+                for _ in 0..<8 where !full.isHittable {
+                    app.swipeUp()
+                }
+                full.tap()
+                card = fullCards.firstMatch
+            }
+            XCTAssertTrue(card.waitForExistence(timeout: 15), "The schedule fixture never loaded.")
+            for _ in 0..<8 where !card.isHittable {
+                app.swipeUp()
+            }
+            card.tap()
+            XCTAssertTrue(hero.waitForExistence(timeout: 10), "The game's sheet never opened.")
+
+            hero.coordinate(withNormalizedOffset: CGVector(dx: side, dy: 0.5)).tap()
+            XCTAssertTrue(hero.waitForNonExistence(timeout: 8), "A tap on a crest left the game's sheet open.")
+            _ = follow.waitForExistence(timeout: 8)
+        }
+
+        XCTAssertTrue(follow.exists, "Neither crest on the game's sheet opened the opponent's page.")
+        XCTAssertTrue(follow.label.hasPrefix("Follow "), "The opened page isn't a team to follow: \(follow.label)")
+        XCTAssertFalse(fullCards.firstMatch.exists, "The full schedule stayed open over the opponent's page.")
+        XCTAssertTrue(app.descendants(matching: .any)["teamPage.header"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     /// Whether `element`'s label changes from `label` within `timeout`.
     @MainActor
     private func waitForLabel(of element: XCUIElement, toDifferFrom label: String, timeout: TimeInterval = 5) -> Bool {

@@ -37,6 +37,12 @@ struct HomeView: View {
     /// width, where Search has no tab (`HomeTabs.searchIsTab`). `nil`
     /// where it has one.
     let showSearch: (@MainActor () -> Void)?
+    /// The pages pushed over Home for teams that aren't followed, opened
+    /// from a crest or a row here (`HomeRouting.teamOpened`).
+    @Binding var visits: [TeamVisit]
+    /// A pushed team's page, which `Home` builds as it does over a
+    /// favorite's. `nil` in previews, where nothing is pushed.
+    let visitPage: (@MainActor (TeamVisit) -> AnyView)?
 
     @State private var model = HomeViewModel()
 
@@ -44,19 +50,23 @@ struct HomeView: View {
         teams: [TeamRef],
         addTeams: @escaping @MainActor () -> Void,
         showSettings: @escaping @MainActor () -> Void,
-        showSearch: (@MainActor () -> Void)? = nil
+        showSearch: (@MainActor () -> Void)? = nil,
+        visits: Binding<[TeamVisit]> = .constant([]),
+        visitPage: (@MainActor (TeamVisit) -> AnyView)? = nil
     ) {
         self.teams = teams
         self.addTeams = addTeams
         self.showSettings = showSettings
         self.showSearch = showSearch
+        self._visits = visits
+        self.visitPage = visitPage
         // Before the sections read their layout: one saved by an earlier
         // build is brought up to this one's, once.
         HomeSectionLayout.migrateStoredLayoutIfNeeded()
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $visits) {
             Group {
                 if teams.isEmpty {
                     HomeEmptyState(addTeams: addTeams, showSettings: showSettings)
@@ -74,6 +84,11 @@ struct HomeView: View {
             // for VoiceOver, the tab and the back stack.
             .navigationTitle("Home")
             .toolbarTitleDisplayMode(.inline)
+            .navigationDestination(for: TeamVisit.self) { visit in
+                if let visitPage {
+                    visitPage(visit)
+                }
+            }
         }
         // Mounted only while Home's tab is on screen, so it refreshes only
         // then; a change of favorites starts it over.
@@ -565,6 +580,7 @@ private struct HomeDashboard: View {
         return screen
             .sheet(item: $selectedGame) { selection in
                 GameDetailView(game: selection.entry.game, team: selection.entry.team)
+                    .teamLinksCloseSheet()
                     .zoomTransition(sourceID: selection.sourceID, in: cardZoom)
             }
             .sheet(item: $selectedArticle) { headline in
@@ -573,6 +589,7 @@ private struct HomeDashboard: View {
             }
             .sheet(item: $leagueShowingAll) { selection in
                 HomeLeagueGamesSheet(league: selection.league, model: model)
+                    .teamLinksCloseSheet()
             }
             .sheet(isPresented: $showsCustomize) {
                 HomeCustomizeSheet()

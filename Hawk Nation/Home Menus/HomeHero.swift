@@ -318,7 +318,9 @@ struct HomeHeroPager: View {
             identifier: "home.chip.\(slide.id)",
             action: { select(slide.id) }
         ) { size in
+            // The chip picks the hero's team; its crest is its label.
             CutoutCrest(team: team, size: size, onHex: surfaceHex)
+                .withoutTeamLinks()
         }
         .accessibilityHint(hint)
         .accessibilityShowsLargeContentViewer {
@@ -838,7 +840,10 @@ struct HomeOpponentCrest: View {
             .frame(width: size, height: size)
             .accessibilityHidden(true)
         } else {
+            // Drawn as the league's team, opened as the competition's.
             CutoutCrest(team: standIn, size: size, onHex: onHex)
+                .withoutTeamLinks()
+                .teamLink(HomeFeed.opponentLinkTeam(of: game, league: league), size: size)
         }
     }
 }
@@ -861,7 +866,10 @@ struct HomeOpponentLogo: View {
             .frame(width: size, height: size)
             .accessibilityHidden(true)
         } else {
+            // Drawn as the league's team, opened as the competition's.
             TeamLogo(team: standIn, size: size)
+                .withoutTeamLinks()
+                .teamLink(HomeFeed.opponentLinkTeam(of: game, league: league), size: size)
         }
     }
 }

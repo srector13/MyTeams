@@ -27,8 +27,10 @@ extension TeamSearch {
     }
 
     /// Every catalog's teams that match the query, `current`'s first and the
-    /// rest by league path, then grouped into clubs (`clubGroups(from:)`) so
-    /// a club listed under its league and a cup is one result.
+    /// rest by league path, those whose name the query starts ahead of those
+    /// it is only found inside (`ranked`: Kansas before Arkansas), then
+    /// grouped into clubs (`clubGroups(from:)`) so a club listed under its
+    /// league and a cup is one result.
     static func localClubs(
         in catalogs: [LeagueID: [TeamRef]],
         query: String,
@@ -39,7 +41,7 @@ extension TeamSearch {
         let hits = ordered
             .flatMap { catalogs[$0] ?? [] }
             .filter { Self.matches($0, query: query) }
-        return clubGroups(from: hits)
+        return clubGroups(from: ranked(hits, query: query))
     }
 
     /// Searches ESPN for teams. Returns `[]` on any failure.
@@ -999,6 +1001,7 @@ struct TeamBrowserView: View {
         } label: {
             HStack(spacing: Theme.Grid.x1) {
                 TeamLogo(team: recent.team, size: crestSize)
+                    .withoutTeamLinks()
                     .frame(width: crestSize, height: crestSize)
 
                 VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
@@ -1060,7 +1063,9 @@ struct TeamBrowserView: View {
     /// A team row's crest, name and league badges.
     private func teamLabel(_ team: TeamRef, otherBadges: [String]) -> some View {
         HStack(spacing: Theme.Grid.x1) {
+            // Part of its row: the row follows the team, or opens its page.
             TeamLogo(team: team, size: crestSize)
+                .withoutTeamLinks()
                 .frame(width: crestSize, height: crestSize)
 
             // Concrete label colours: in a button, the hierarchical
@@ -1282,6 +1287,7 @@ private struct FollowedCrests: View {
             HStack(spacing: -Theme.Grid.x1) {
                 ForEach(Array(teams.prefix(FollowedTeams.shown))) { team in
                     TeamLogo(team: team, size: size)
+                        .withoutTeamLinks()
                         .frame(width: size, height: size)
                 }
             }

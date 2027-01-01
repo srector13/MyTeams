@@ -509,6 +509,25 @@ enum TeamSearch {
         return searchableFields(of: team).contains { fold($0).contains(folded) }
     }
 
+    /// Whether one of the team's names, or a word in one, starts with the
+    /// query: "kansas" starts "Kansas Jayhawks" and only sits inside
+    /// "Arkansas Razorbacks". An empty query starts every name.
+    static func startsName(_ team: TeamRef, query: String) -> Bool {
+        let folded = fold(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !folded.isEmpty else { return true }
+        return searchableFields(of: team).contains { field in
+            let name = fold(field)
+            if name.hasPrefix(folded) { return true }
+            return name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains { $0.hasPrefix(folded) }
+        }
+    }
+
+    /// `teams` with those whose name the query starts (`startsName`) ahead
+    /// of those it is only found inside, each part in the order given.
+    static func ranked(_ teams: [TeamRef], query: String) -> [TeamRef] {
+        teams.filter { startsName($0, query: query) } + teams.filter { !startsName($0, query: query) }
+    }
+
     // MARK: Clubs
 
     /// The search results with each club once, in the order each club first
@@ -517,26 +536,62 @@ enum TeamSearch {
         clubGroups(from: teams).map(\.canonical)
     }
 
-    /// The teams grouped into clubs: every row with the same sport and ESPN
-    /// id is one club listed in several competitions, such as Bayern Munich
-    /// under the Bundesliga and the UCL. Never grouped by ESPN id or name
-    /// alone: id 12 is a different team in each sport.
+    /// The teams grouped into clubs: a club's row in its league and its rows
+    /// in that league's cups are one club, such as Bayern Munich under the
+    /// Bundesliga and the UCL. They share a sport and an ESPN id, but that
+    /// alone is not a club: id 12 is a different team in each sport, and a
+    /// college's men's and women's basketball teams share one id, as can an
+    /// NBA and a WNBA team. So two leagues are never grouped with each
+    /// other, only a league with cups (`isSameClub`).
     ///
     /// Groups keep the order of their first member, so whatever order the
     /// caller gave (the league on screen first) holds club by club.
     static func clubGroups(from teams: [TeamRef]) -> [ClubGroup] {
-        struct Key: Hashable {
+        struct Entity: Hashable {
             let sport: String
             let espnID: String
+        }
+        struct Key: Hashable {
+            let entity: Entity
+            /// The league the group is built around; `nil` for cup rows no
+            /// league in `teams` claims.
+            let league: LeagueID?
+        }
+        // The leagues (not cups) each sport-and-id was found in, in order.
+        var leagues: [Entity: [LeagueID]] = [:]
+        for team in teams where !team.league.isCup {
+            let entity = Entity(sport: team.league.sport, espnID: team.espnID)
+            if leagues[entity]?.contains(team.league) != true {
+                leagues[entity, default: []].append(team.league)
+            }
         }
         var order: [Key] = []
         var members: [Key: [TeamRef]] = [:]
         for team in teams {
-            let key = Key(sport: team.league.sport, espnID: team.espnID)
+            let entity = Entity(sport: team.league.sport, espnID: team.espnID)
+            let found = leagues[entity] ?? []
+            let league: LeagueID?
+            if !team.league.isCup {
+                league = team.league
+            } else if found.count == 1 {
+                league = found[0]
+            } else {
+                // Several leagues share the id: the cup goes with the one
+                // whose teams play in it, or stands alone.
+                league = found.first { $0.descriptor.cupCompetitions.contains(team.league) }
+            }
+            let key = Key(entity: entity, league: league)
             if members[key] == nil { order.append(key) }
             members[key, default: []].append(team)
         }
         return order.compactMap { members[$0].flatMap(ClubGroup.init(members:)) }
+    }
+
+    /// Whether a team in `league` and one in `other`, of one sport and ESPN
+    /// id, are the same club (`clubGroups(from:)`): the same league, or a
+    /// league and a cup. Two leagues never are.
+    static func isSameClub(_ league: LeagueID, _ other: LeagueID) -> Bool {
+        league == other || league.isCup || other.isCup
     }
 
     /// How many clubs `teams` holds, counting a club listed in several
@@ -560,8 +615,8 @@ struct ClubGroup: Identifiable, Hashable, Sendable {
     /// `nil` for no members.
     init?(members: [TeamRef]) {
         let domestic = members.filter { !$0.league.isCup }
-        // Two domestic leagues cannot happen today; the shorter path wins so
-        // the choice never depends on load order.
+        // `clubGroups` gives a club one league; among only cups, the shorter
+        // path wins so the choice never depends on load order.
         guard let canonical = (domestic.isEmpty ? members : domestic).min(by: {
             ($0.league.path.count, $0.league.path) < ($1.league.path.count, $1.league.path)
         }) else { return nil }

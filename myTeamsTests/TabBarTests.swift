@@ -166,12 +166,18 @@ struct HomeTabTests {
         #expect(HomeRouting.teamChosen(onTeam, team: HomeTabs.homeID, teams: []).selection == HomeTabs.homeID)
     }
 
-    @Test("From Home a favorite opens its tab, and another team nothing")
+    @Test("From Home a favorite opens its tab, and another team's page is pushed over Home")
     func teamOpenedFromHome() {
         let home = HomeRouting.State(selection: HomeTabs.homeID, pendingLink: nil)
         #expect(HomeRouting.teamOpened(home, team: TeamRef.chiefs, teams: [chiefs]).selection == chiefs)
-        // No page stack on Home to push it over.
-        #expect(HomeRouting.teamOpened(home, team: duke, teams: [chiefs]) == home)
+        let visiting = HomeRouting.teamOpened(home, team: duke, teams: [chiefs])
+        #expect(visiting.selection == HomeTabs.homeID)
+        #expect(visiting.visits[HomeTabs.homeID] == [TeamVisit(team: duke)])
+        // Not pushed twice, and with no favorites at all Home still holds it.
+        #expect(HomeRouting.teamOpened(visiting, team: duke, teams: [chiefs]) == visiting)
+        #expect(HomeRouting.teamOpened(home, team: duke, teams: []).visits[HomeTabs.homeID] == [TeamVisit(team: duke)])
+        // The favorites resolving again leaves Home's pushed page alone.
+        #expect(HomeRouting.favoritesResolved(visiting, teams: [chiefs]).visits[HomeTabs.homeID] == [TeamVisit(team: duke)])
     }
 
     @Test("Home's id never names a team")
@@ -1026,3 +1032,62 @@ struct NewsTeamsTests {
         #expect(parseNewsTeams(from: categories) == [NewsTeam(espnID: "12", name: "Kansas City Chiefs")])
     }
 }
+
+/// A crest as a link to its team's page (`TeamLink`).
+@Suite("Crest links")
+struct TeamLinkTests {
+    private func team(_ league: LeagueID, _ espnID: String) -> TeamRef {
+        TeamRef(
+            league: league, espnID: espnID,
+            displayName: "Team", shortName: "Team", abbreviation: "TM", location: "",
+            colorHex: "", alternateColorHex: "",
+            logoURL: nil, logoDarkURL: nil, logoAsset: nil
+        )
+    }
+
+    @Test("A team ESPN has a page for opens it, except from its own page")
+    func opens() {
+        let chiefs = TeamRef.chiefs
+        #expect(TeamLink.opens(chiefs, onPage: nil))
+        #expect(TeamLink.opens(chiefs, onPage: TeamRef.jayhawks.id))
+        #expect(!TeamLink.opens(chiefs, onPage: chiefs.id))
+        // The same ESPN id in another league is another team.
+        #expect(TeamLink.opens(team(.womensCollegeBasketball, "2305"), onPage: TeamRef.jayhawks.id))
+    }
+
+    @Test("A stand-in named for an opponent the feed gave no id opens nothing")
+    func standInsOpenNothing() {
+        #expect(!TeamLink.opens(team(.nfl, ""), onPage: nil))
+        #expect(!TeamLink.opens(team(.nfl, "TBD"), onPage: nil))
+        #expect(!TeamLink.opens(team(.premierLeague, "Winner SF1"), onPage: nil))
+        #expect(TeamLink.opens(team(.premierLeague, "359"), onPage: nil))
+    }
+
+    @Test("Small crests are tapped through a wider square, large ones as drawn")
+    func outset() {
+        #expect(TeamLink.outset(forSize: 24) == TeamLink.maximumOutset)
+        #expect(TeamLink.outset(forSize: 32) == 6)
+        #expect(TeamLink.outset(forSize: 44) == 0)
+        #expect(TeamLink.outset(forSize: 96) == 0)
+    }
+
+    @Test("A cup tie's opponent opens under the cup, a league game's under the league")
+    func opponentLinkLeague() {
+        var game = Game(
+            team: "Arsenal", opponent: "Real Madrid", score: "", opponentScore: "",
+            time: "", date: "", dateAsDate: .now, opponentLogo: "", channel: "",
+            location: "", gameHome: true, gameID: "1", pointer: 0,
+            gameWin: false, completed: false, competitionName: "",
+            cancelled: false, postponed: false, gameClock: "",
+            gamePeriod: "", gameHalftime: false
+        )
+        game.opponentID = "86"
+        game.competition = nil
+        #expect(HomeFeed.opponentLinkTeam(of: game, league: .premierLeague).id == TeamRef.id(league: .premierLeague, espnID: "86"))
+        game.competition = .championsLeague
+        #expect(HomeFeed.opponentLinkTeam(of: game, league: .premierLeague).id == TeamRef.id(league: .championsLeague, espnID: "86"))
+        // Drawn as before: the league's team.
+        #expect(HomeFeed.opponentStandIn(of: game, league: .premierLeague).league == .premierLeague)
+    }
+}
+

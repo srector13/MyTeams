@@ -938,6 +938,14 @@ extension HomeFeed {
         )
     }
 
+    /// The team a tap on the opponent's crest opens: the opponent under the
+    /// competition the game is in, since a cup tie's opponent may not be in
+    /// `league` at all (Arsenal's in the UCL). With no id from the feed it
+    /// is the stand-in, which opens nothing (`TeamLink.opens`).
+    static func opponentLinkTeam(of game: Game, league: LeagueID) -> TeamRef {
+        opponentStandIn(of: game, league: game.competition ?? league)
+    }
+
     /// The opponent's name cut to three capitals, where nothing better is
     /// known: the schedule feeds carry no abbreviation.
     static func opponentAbbreviation(of game: Game) -> String {
