@@ -79,9 +79,13 @@ enum ThemeOnboarding {
 
 /// The first-launch theme step: the logo, then the same palette grid as
 /// Settings (`ThemePicker`), each tile with its logo, accent and app icon.
-/// A tap applies the theme's accent and logo at once; the iOS app icon
+/// A tap applies the theme's accent and logo at once, and the page's field
+/// cross-fades to the theme's (`ThemeFieldBackdrop`); the iOS app icon
 /// (`AppIconSwitcher`), which iOS confirms with an alert, changes once, on
 /// Continue.
+///
+/// Laid out as the walkthrough's pages are: everything centred, the
+/// headline as a screen's title, one action below.
 ///
 /// Two ways on: Continue keeps the theme picked; Skip puts back `classic`.
 /// Either hands back to the flow (`OnboardingFlowView`), which offers the
@@ -94,51 +98,59 @@ struct ThemeOnboardingView: View {
 
     @AppStorage(BrandTheme.storageKey) private var theme: BrandTheme = .classic
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
+        let margin: CGFloat = Theme.Layout.screenMargin(sizeClass)
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                    BrandLogoMark()
-                        .frame(width: BrandLogo.inline)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityHidden(true)
+                VStack(spacing: Theme.Layout.sectionGap) {
+                    VStack(spacing: Theme.Grid.x2) {
+                        BrandLogoMark()
+                            .frame(width: BrandLogo.inline)
+                            .accessibilityHidden(true)
 
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text("Pick Your Theme")
-                            .font(.title2.weight(.bold))
-                            .accessibilityAddTraits(.isHeader)
-                        Text("Choose the colors for the app, the myTeams logo and your app icon. You can change it any time in Settings.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        VStack(spacing: Theme.Grid.x1) {
+                            Text("Pick Your Theme")
+                                .screenTitleFont()
+                                .foregroundStyle(Color.primary)
+                                .accessibilityAddTraits(.isHeader)
+                            Text("Choose the colors for the app, the myTeams logo and your app icon. You can change it any time in Settings.")
+                                .font(Theme.Typography.body)
+                                .foregroundStyle(Theme.Palette.metadata)
+                        }
+                        .multilineTextAlignment(.center)
                     }
+                    .frame(maxWidth: .infinity)
 
                     ThemePicker(selection: $theme, identifierPrefix: "onboarding.theme")
 
                     Text(ThemePicker.iconNote)
-                        .font(Theme.Typography.caption)
+                        .font(Theme.Typography.metadata)
                         .foregroundStyle(Theme.Palette.metadata)
-
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
                 }
-                .padding(Theme.Spacing.l)
+                .padding(.horizontal, margin)
+                .padding(.top, Theme.Grid.x2)
+                .padding(.bottom, Theme.Grid.x3)
+            }
+            // The field of the theme on show, as each is tried.
+            .background {
+                ThemeFieldBackdrop(theme: theme)
             }
             // Always reachable, however far the grid scrolls.
             .safeAreaBar(edge: .bottom) {
-                Button {
+                OnboardingActionButton("Continue", identifier: "onboarding.theme.continue") {
                     let chosen = theme
                     Task {
                         await AppIconSwitcher.apply(chosen)
                     }
                     finish()
-                } label: {
-                    Text("Continue")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .buttonBorderShape(.capsule)
-                .padding(.horizontal, Theme.Spacing.l)
-                .padding(.vertical, Theme.Spacing.m)
-                .accessibilityIdentifier("onboarding.theme.continue")
+                .padding(.horizontal, margin)
+                .padding(.top, Theme.Grid.x1)
+                .padding(.bottom, Theme.Grid.x2)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

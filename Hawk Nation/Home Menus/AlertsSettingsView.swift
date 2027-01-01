@@ -33,15 +33,18 @@ extension AlertsSettingsModel {
 /// (`TeamAlertsView`, R-6): on or off, and the global kinds or its own.
 ///
 /// Reached from Settings, so readers who never followed a new team (and so
-/// were never prompted) can still turn alerts on.
+/// were never prompted) can still turn alerts on. Drawn as Settings is:
+/// each group's rows in one card on the brand theme's field.
 struct AlertsSettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.brandTheme) private var brandTheme
 
     @State private var model = AlertsSettingsModel.live()
     @State private var teams: [TeamRef] = []
 
     /// A toggle's crest, which scales with the team name beside it (B-3).
-    @ScaledMetric(relativeTo: .body) private var crestSize: CGFloat = 24
+    @ScaledMetric(relativeTo: .body) private var crestSize: CGFloat = Theme.Layout.Crest.s
 
     private var store: FavoritesStore { .shared }
     private var preferences: AlertPreferencesStore { .shared }
@@ -57,61 +60,74 @@ struct AlertsSettingsView: View {
         // The teams that send alerts first (S2).
         let ordered: [TeamRef] = AlertsTeamRowStatus.onFirst(teams) { statuses[$0.id]?.isOn ?? true }
         let isMixed = Set(statuses.values.map(\.isOn)).count > 1
+        // Live Activities sit beside the banner only when they too need
+        // turning on.
+        let showsActivities: Bool = !blocked || !model.activitiesEnabled
+        let kinds: [ScoreAlertKind] = ScoreAlertKind.allCases
+        let quietHours: Bool = preferences.preferences.quietHoursEnabled
         List {
             Section {
                 // Off, asked or not: one banner, whose button turns them on
                 // (S2). On: the status, and nothing to do.
                 if let row = model.notificationsRow {
                     statusRow(row, identifier: "alerts.notifications")
+                        .listCardRow(showsActivities ? .first : .only)
                 } else {
                     ProgressView()
                         .frame(maxWidth: .infinity)
+                        .listCardRow(showsActivities ? .first : .only)
                 }
-                // Beside the banner only when it too needs turning on.
-                if !blocked || !model.activitiesEnabled {
+                if showsActivities {
                     statusRow(model.liveActivitiesRow, identifier: "alerts.liveActivities")
+                        .listCardRow(.last)
                 }
             }
 
             Section {
                 ForEach(ordered) { team in
                     teamRow(team, status: statuses[team.id] ?? AlertsTeamRowStatus(kinds: nil, blocked: blocked))
+                        .listCardRow(ListCardPosition.of(team, in: ordered))
                 }
             } header: {
-                Text("Game Alerts")
+                ListGroupHeader("Game alerts")
             } footer: {
-                Text(gameAlertsFooter(blocked: blocked, isMixed: isMixed))
+                ListFootnote(gameAlertsFooter(blocked: blocked, isMixed: isMixed))
             }
 
             Section {
-                ForEach(ScoreAlertKind.allCases, id: \.self) { kind in
+                ForEach(Array(kinds.enumerated()), id: \.element) { index, kind in
                     kindToggle(kind)
                         // Dimmed while notifications are off, still
                         // editable: the choices are kept for then (S2).
                         .opacity(blocked ? 0.5 : 1)
+                        .listCardRow(ListCardPosition.at(index, of: kinds.count))
                 }
             } header: {
-                Text("Alert Types")
+                ListGroupHeader("Alert types")
             } footer: {
-                Text("Score updates include the end of each period. A team can choose its own types instead.")
+                ListFootnote("Score updates include the end of each period. A team can choose its own types instead.")
             }
 
             Section {
                 Toggle("Quiet Hours", isOn: preference(\.quietHoursEnabled))
+                    .listCardRow(quietHours ? .first : .only)
                     .accessibilityHint("Delivers alerts silently, without a banner, during the hours below.")
                     .accessibilityIdentifier("alerts.quietHours")
-                if preferences.preferences.quietHoursEnabled {
+                if quietHours {
                     DatePicker("From", selection: quietTime(\.quietStart), displayedComponents: .hourAndMinute)
+                        .listCardRow(.middle)
                         .accessibilityIdentifier("alerts.quietHours.start")
                     DatePicker("To", selection: quietTime(\.quietEnd), displayedComponents: .hourAndMinute)
+                        .listCardRow(.last)
                         .accessibilityIdentifier("alerts.quietHours.end")
                 }
             } header: {
-                Text("Quiet Hours")
+                ListGroupHeader("Quiet hours")
             } footer: {
-                Text("Alerts still arrive in Notification Center during quiet hours, without a sound or a banner.")
+                ListFootnote("Alerts still arrive in Notification Center during quiet hours, without a sound or a banner.")
             }
         }
+        .themedList()
         .navigationTitle("Alerts")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -130,37 +146,46 @@ struct AlertsSettingsView: View {
     // MARK: Pieces
 
     private func statusRow(_ row: AlertsStatusRow, identifier: String) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        VStack(alignment: .leading, spacing: Theme.Grid.x1) {
             // The title in its own column beside the symbol, however
             // large the text (A2).
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-                // Hierarchical, and red when off, so the symbol carries the
-                // state as well as the title does (A-1).
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Grid.x1) {
+                // Hierarchical, and in the loss colour when off, so the
+                // symbol carries the state as well as the title does (A-1).
                 Image(systemName: row.systemImage)
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(row.tint == .off ? AnyShapeStyle(.red) : AnyShapeStyle(.tint))
+                    .foregroundStyle(row.tint == .off ? AnyShapeStyle(Theme.Outcome.loss) : AnyShapeStyle(Theme.Palette.link))
                     .accessibilityHidden(true)
                 Text(row.title)
+                    .foregroundStyle(Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.body.weight(.semibold))
+            .font(Theme.Typography.headline)
             Text(row.detail)
-                .font(.subheadline)
+                .font(Theme.Typography.summary)
                 .foregroundStyle(Theme.Palette.metadata)
             if let action = row.action, let title = row.actionTitle,
                let label = row.actionAccessibilityLabel {
-                Button(title) {
+                Button {
                     Task { await model.perform(action) }
+                } label: {
+                    // In the ink that reads on the theme's accent, which a
+                    // pale accent's white label did not.
+                    Text(title)
+                        .font(Theme.Typography.action)
+                        .foregroundStyle(Color(hexString: brandTheme.accentInkHex(scheme: colorScheme)))
                 }
                 // The screen's primary action, so prominent; a system
                 // style, not glass, since it sits in a list row (A-2, B1).
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(Color(hexString: brandTheme.accentHex(scheme: colorScheme)))
                 .accessibilityLabel(label)
                 .accessibilityHint(accessibilityHint(for: action))
                 .accessibilityIdentifier("\(identifier).action")
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Theme.Grid.half)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
     }
@@ -190,23 +215,26 @@ struct AlertsSettingsView: View {
         NavigationLink {
             TeamAlertsView(team: team)
         } label: {
-            HStack(spacing: Theme.Spacing.m) {
+            HStack(spacing: Theme.Grid.x1) {
                 TeamLogo(team: team, size: crestSize)
                     .frame(width: crestSize, height: crestSize)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
                     Text(team.displayName)
+                        .font(Theme.Typography.body)
+                        .foregroundStyle(Color.primary)
                     Text(team.league.badge)
-                        .font(Theme.Typography.caption)
+                        .font(Theme.Typography.metadata)
                         .foregroundStyle(Theme.Palette.metadata)
                 }
-                Spacer(minLength: Theme.Spacing.s)
+                Spacer(minLength: Theme.Grid.x1)
                 if let text = status.text {
                     Text(text)
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Typography.body)
+                        .foregroundStyle(Theme.Palette.metadata)
                 } else {
                     Image(systemName: "bell.slash")
-                        .font(.subheadline)
+                        .font(Theme.Typography.row)
                         .foregroundStyle(Theme.Palette.metadata)
                         .accessibilityHidden(true)
                 }
@@ -281,12 +309,14 @@ struct TeamAlertsView: View {
     private var kinds: AlertMask? { store.alertKinds(for: team.id) }
 
     var body: some View {
+        let alertKinds: [ScoreAlertKind] = ScoreAlertKind.allCases
         List {
             Section {
                 Toggle("Game Alerts", isOn: Binding(
                     get: { store.notify(for: team.id) },
                     set: { store.setNotify($0, for: team.id) }
                 ))
+                .listCardRow(.only)
                 .accessibilityLabel("Game alerts for \(team.displayName), \(team.league.badge)")
                 .accessibilityHint("Turns notifications for this team's games on or off.")
                 .accessibilityIdentifier("alerts.toggle.\(team.id)")
@@ -300,18 +330,21 @@ struct TeamAlertsView: View {
                             store.setAlertKinds(usesDefault ? nil : ownKindsToStart, for: team.id)
                         }
                     ))
+                    .listCardRow(.first)
                     .accessibilityHint("Follows the alert types chosen for every team.")
                     .accessibilityIdentifier("alerts.team.default")
-                    ForEach(ScoreAlertKind.allCases, id: \.self) { kind in
+                    ForEach(Array(alertKinds.enumerated()), id: \.element) { index, kind in
                         kindToggle(kind)
+                            .listCardRow(ListCardPosition.at(index, of: alertKinds.count).joined(rowsBefore: true))
                     }
                 } header: {
-                    Text("Alert Types")
+                    ListGroupHeader("Alert types")
                 } footer: {
-                    Text("Turn off Use Default Types to choose this team's own. Turning every type off turns its alerts off.")
+                    ListFootnote("Turn off Use Default Types to choose this team's own. Turning every type off turns its alerts off.")
                 }
             }
         }
+        .themedList()
         .navigationTitle(team.displayName)
         .navigationBarTitleDisplayMode(.inline)
     }

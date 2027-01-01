@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import myTeams
@@ -97,6 +98,49 @@ struct OnboardingWalkthroughTests {
         #expect(OnboardingTeamsStep.doneTitle(pickedCount: 1) == "Done · 1 team")
         #expect(OnboardingTeamsStep.doneTitle(pickedCount: 2) == "Done · 2 teams")
         #expect(OnboardingTeamsStep.title == "Pick Your Teams")
+    }
+
+    @Test("The band behind a page's sketch covers a little over half the screen")
+    func bandHeight() {
+        #expect(OnboardingWalkthrough.bandShare == 0.55)
+        #expect(abs(OnboardingWalkthrough.bandHeight(screenHeight: 800) - 440) < 0.001)
+        #expect(OnboardingWalkthrough.bandHeight(screenHeight: 0) == 0)
+        #expect(OnboardingWalkthrough.bandHeight(screenHeight: -20) == 0)
+    }
+
+    @Test("The band is the neutral hero's near-black, tinted with the theme's accent")
+    func bandFill() {
+        #expect(OnboardingWalkthrough.bandFillHex(accentHex: "0051BA") == "082D60")
+        // A leading "#", as the themes' palettes write their colours.
+        #expect(OnboardingWalkthrough.bandFillHex(accentHex: "#0051BA") == "082D60")
+        // Not a colour: the base alone.
+        #expect(OnboardingWalkthrough.bandFillHex(accentHex: "") == Theme.HeroPalette.neutralFillHex)
+    }
+
+    @Test("White ink reads on every theme's band, in either appearance", arguments: BrandTheme.allCases)
+    func bandInk(theme: BrandTheme) throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let fill = OnboardingWalkthrough.bandFillHex(accentHex: theme.accentHex(scheme: scheme))
+            let palette = Theme.HeroPalette(fillHex: fill, scheme: scheme)
+            #expect(palette.inkHex == "FFFFFF", "\(theme.rawValue) \(scheme): \(fill)")
+            let ratio = try #require(TeamColors.contrastRatio("FFFFFF", palette.fillHex))
+            #expect(ratio >= TeamColors.minimumInkContrast, "\(theme.rawValue) \(scheme): \(ratio)")
+            #expect(palette.barScheme == .dark)
+        }
+    }
+
+    @Test("The action's label reads on every theme's accent, in either appearance", arguments: BrandTheme.allCases)
+    func actionInk(theme: BrandTheme) throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let accent = theme.accentHex(scheme: scheme)
+            let ink = theme.accentInkHex(scheme: scheme)
+            #expect(ink == "FFFFFF" || ink == "000000")
+            let ratio = try #require(TeamColors.contrastRatio(ink, accent))
+            #expect(ratio >= TeamColors.minimumInkContrast, "\(theme.rawValue) \(scheme): \(ink) on \(accent) is \(ratio)")
+        }
+        // Classic's blue takes white; gold's dark-mode yellow takes black.
+        #expect(BrandTheme.classic.accentInkHex(scheme: .light) == "FFFFFF")
+        #expect(BrandTheme.gold.accentInkHex(scheme: .dark) == "000000")
     }
 
     @MainActor

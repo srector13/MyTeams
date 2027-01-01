@@ -61,6 +61,64 @@ struct SettingsTests {
     }
 }
 
+/// Where a list's row sits in its section's card (`ListCardPosition`),
+/// which decides the corners it rounds.
+@Suite("List cards")
+struct ListCardPositionTests {
+    private struct Row: Identifiable, Equatable {
+        let id: String
+    }
+
+    @Test("A section's first row rounds the card's top, its last the foot, its only row both")
+    func byIndex() {
+        #expect(ListCardPosition.at(0, of: 1) == .only)
+        #expect(ListCardPosition.at(0, of: 3) == .first)
+        #expect(ListCardPosition.at(1, of: 3) == .middle)
+        #expect(ListCardPosition.at(2, of: 3) == .last)
+        #expect(ListCardPosition.at(0, of: 2) == .first)
+        #expect(ListCardPosition.at(1, of: 2) == .last)
+        // No rows: nothing to draw, and nothing to trip on.
+        #expect(ListCardPosition.at(0, of: 0) == .only)
+    }
+
+    @Test("A row is placed among its section's rows by id")
+    func byItem() {
+        let rows = ["a", "b", "c"].map(Row.init(id:))
+        #expect(rows.map { ListCardPosition.of($0, in: rows) } == [.first, .middle, .last])
+        #expect(ListCardPosition.of(rows[0], in: [rows[0]]) == .only)
+        // A row the section doesn't hold rounds nothing.
+        #expect(ListCardPosition.of(Row(id: "z"), in: rows) == .middle)
+    }
+
+    @Test("Corners follow the position, and round-trip through it")
+    func corners() {
+        for position in [ListCardPosition.only, .first, .middle, .last] {
+            #expect(ListCardPosition(roundsTop: position.roundsTop, roundsBottom: position.roundsBottom) == position)
+        }
+        #expect(ListCardPosition.only.roundsTop && ListCardPosition.only.roundsBottom)
+        #expect(ListCardPosition.first.roundsTop && !ListCardPosition.first.roundsBottom)
+        #expect(!ListCardPosition.last.roundsTop && ListCardPosition.last.roundsBottom)
+        #expect(!ListCardPosition.middle.roundsTop && !ListCardPosition.middle.roundsBottom)
+    }
+
+    @Test("Rows that follow or precede a fixed row give up that end of the card")
+    func joined() {
+        #expect(ListCardPosition.only.joined(rowsBefore: true) == .last)
+        #expect(ListCardPosition.only.joined(rowsAfter: true) == .first)
+        #expect(ListCardPosition.only.joined(rowsBefore: true, rowsAfter: true) == .middle)
+        #expect(ListCardPosition.first.joined(rowsBefore: true) == .middle)
+        #expect(ListCardPosition.last.joined(rowsBefore: true) == .last)
+        #expect(ListCardPosition.last.joined() == .last)
+    }
+
+    @Test("The footer logo is the smallest of the brand logo's sizes but the bar's")
+    func footerLogo() {
+        #expect(BrandLogo.footer == 40)
+        #expect(BrandLogo.footer < BrandLogo.inline)
+        #expect(BrandLogo.footer > BrandLogo.bar)
+    }
+}
+
 /// Around Your Leagues' settings (`HomeLeaguesSettings`): their keys, their
 /// defaults, and a round trip through `UserDefaults` in the form the views'
 /// `@AppStorage` writes.

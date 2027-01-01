@@ -488,3 +488,30 @@ struct LeagueListTests {
         }
     }
 }
+
+/// The reader's teams on a sport's or league's row (`FollowedTeams`): one
+/// crest per club, and what VoiceOver reads in the crests' place.
+@Suite("Team browser followed teams")
+struct FollowedTeamsTests {
+    @Test("VoiceOver names the teams, and counts those past the crests shown")
+    func accessibilityLabel() {
+        #expect(FollowedTeams.accessibilityLabel([]) == nil)
+        #expect(FollowedTeams.accessibilityLabel(["Chiefs"]) == "Following Chiefs")
+        #expect(FollowedTeams.accessibilityLabel(["Chiefs", "Royals"]) == "Following Chiefs and Royals")
+        #expect(FollowedTeams.accessibilityLabel(["Chiefs", "Royals", "Jayhawks"]) == "Following Chiefs, Royals and Jayhawks")
+        #expect(FollowedTeams.shown == 3)
+        #expect(
+            FollowedTeams.accessibilityLabel(["Chiefs", "Royals", "Jayhawks", "Sporting KC", "Dodgers"])
+                == "Following Chiefs, Royals, Jayhawks and 2 more"
+        )
+    }
+
+    @Test("A club followed under its league and a cup is one crest, in the order followed")
+    func clubs() {
+        let bayern = team(.bundesliga, "132", displayName: "Bayern Munich", shortName: "Bayern", abbreviation: "BAY", location: "Bayern Munich")
+        let bayernUCL = team(.championsLeague, "132", displayName: "Bayern Munich", shortName: "Bayern", abbreviation: "BAY", location: "Bayern Munich")
+        #expect(FollowedTeams.clubs([sporting, bayernUCL, bayern]).map(\.id) == [sporting.id, bayern.id])
+        #expect(FollowedTeams.clubs([chiefs]) == [chiefs])
+        #expect(FollowedTeams.clubs([]).isEmpty)
+    }
+}

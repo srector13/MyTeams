@@ -44,6 +44,8 @@ enum BrandLogo {
     /// In a navigation bar, by height: brand presence, not a control that
     /// grows with text.
     static let bar: CGFloat = 20
+    /// Under a list, by width: a sign-off, quieter than the rows above it.
+    static let footer: CGFloat = 40
     /// Beside a message (an error, a footer), by width.
     static let inline: CGFloat = 120
     /// A screen's centrepiece, such as the empty state, by width.

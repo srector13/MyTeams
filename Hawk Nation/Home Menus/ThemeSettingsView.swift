@@ -19,21 +19,25 @@ import SwiftUI
 /// than with every tile tried.
 ///
 /// The selected tile says which theme is on, so there's no row repeating
-/// it (S3); the screen opens scrolled to that tile.
+/// it (S3); the screen opens scrolled to that tile. The page takes the
+/// field of the theme on show (`ThemeFieldBackdrop`).
 struct ThemeSettingsView: View {
     @AppStorage(BrandTheme.storageKey) private var theme: BrandTheme = .classic
     /// Whether iOS refused the last icon change.
     @State private var iconFailed = false
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                    Text("Accent & App Icon")
-                        .font(Theme.Typography.footnote.weight(.semibold))
-                        .textCase(.uppercase)
-                        .foregroundStyle(Theme.Palette.metadata)
-                        .padding(.horizontal, Theme.Spacing.xs)
+                VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
+                    // Primary ink: at the top of the theme's field the
+                    // metadata grey is too faint.
+                    Text("Accent & app icon")
+                        .font(Theme.Typography.groupLabel)
+                        .foregroundStyle(Color.primary)
+                        .frame(minHeight: Theme.Layout.headerHeight, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
                         // The theme screen's marker for the UI tests, as the
                         // "Theme" row that used to repeat the title was.
@@ -42,21 +46,25 @@ struct ThemeSettingsView: View {
                     ThemePicker(selection: $theme, identifierPrefix: "settings.theme")
 
                     Text(ThemePicker.iconNote)
-                        .font(Theme.Typography.footnote)
+                        .font(Theme.Typography.metadata)
                         .foregroundStyle(Theme.Palette.metadata)
-                        .padding(.horizontal, Theme.Spacing.xs)
+                        .padding(.top, Theme.Grid.x1)
 
                     if iconFailed {
                         Label("The app icon couldn't change, so the classic icon stays. The theme still applies in the app.", systemImage: "exclamationmark.triangle")
-                            .font(Theme.Typography.caption)
+                            .font(Theme.Typography.metadata)
                             .foregroundStyle(Theme.Palette.metadata)
-                            .padding(.top, Theme.Spacing.s)
+                            .padding(.top, Theme.Grid.x1)
                             .accessibilityIdentifier("settings.theme.iconFailed")
                     }
                 }
-                .padding(Theme.Spacing.l)
+                .padding(.horizontal, Theme.Layout.screenMargin(sizeClass))
+                .padding(.bottom, Theme.Grid.x3)
             }
-            .background(Theme.Surface.content)
+            // The field of the theme on show, as each is tried.
+            .background {
+                ThemeFieldBackdrop(theme: theme)
+            }
             .onAppear {
                 // Opens on the theme that's on, however far down the grid.
                 proxy.scrollTo(theme, anchor: .center)
@@ -73,6 +81,56 @@ struct ThemeSettingsView: View {
                 await AppIconSwitcher.apply(theme)
             }
         }
+    }
+}
+
+/// The page behind a theme picker: `theme`'s own faint field over the top
+/// of the screen, behind the bars too (`AmbientPage`), cross-fading to
+/// each theme as it's tapped. Under Reduce Motion the new field takes the
+/// old one's place at once.
+struct ThemeFieldBackdrop: View {
+    let theme: BrandTheme
+
+    private var settings = AdaptiveSettings()
+
+    /// How long one theme's field takes to give way to the next.
+    static let fade: Animation = .easeInOut(duration: 0.3)
+
+    init(theme: BrandTheme) {
+        self.theme = theme
+    }
+
+    var body: some View {
+        ZStack {
+            // Under the two fields while they cross, so the page never
+            // thins to what is behind it.
+            Theme.Surface.content
+            AmbientPage(.theme, rises: false)
+                .environment(\.brandTheme, theme)
+                // A field of its own per theme, so one fades out as the
+                // next fades in.
+                .id(theme)
+                .transition(.opacity)
+        }
+        .animation(Theme.Motion.animation(Self.fade, reduceMotion: settings.reduceMotion), value: theme)
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+extension BrandTheme {
+    /// The theme's accent for `scheme`, as six hex digits: what a button
+    /// filled with the accent is tinted.
+    func accentHex(scheme: ColorScheme) -> String {
+        let accent = linkAccent
+        return scheme == .dark ? accent.darkHex : accent.lightHex
+    }
+
+    /// The label on a button filled with the accent: white or black,
+    /// whichever reads on it. A pale accent (gold, or any theme's in dark
+    /// mode) takes black, where the system's white label would not read.
+    func accentInkHex(scheme: ColorScheme) -> String {
+        TeamColors.inkHex(on: accentHex(scheme: scheme))
     }
 }
 
@@ -102,18 +160,17 @@ struct ThemePicker: View {
 
     private var columns: [GridItem] {
         dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.flexible(), spacing: Theme.Spacing.m)]
-            : [GridItem(.adaptive(minimum: 132, maximum: 200), spacing: Theme.Spacing.m)]
+            ? [GridItem(.flexible(), spacing: Theme.Layout.cardGap)]
+            : [GridItem(.adaptive(minimum: 128, maximum: 200), spacing: Theme.Layout.cardGap)]
     }
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: Theme.Spacing.m) {
+        LazyVGrid(columns: columns, spacing: Theme.Layout.cardGap) {
             ForEach(BrandTheme.allCases) { theme in
                 tile(theme)
                     .id(theme)
             }
         }
-        .padding(.vertical, Theme.Spacing.xs)
     }
 
     private func tile(_ theme: BrandTheme) -> some View {
@@ -121,26 +178,26 @@ struct ThemePicker: View {
         return Button {
             selection = theme
         } label: {
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            VStack(alignment: .leading, spacing: Theme.Grid.x1) {
                 BrandLogoMark(theme: theme)
-                    .frame(height: 44)
+                    .frame(height: Theme.Grid.x6)
                     .frame(maxWidth: .infinity)
-                    .padding(Theme.Spacing.s)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Theme.Radius.innerShape)
+                    .padding(Theme.Grid.x1)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Theme.Radius.smallShape)
 
-                HStack(spacing: Theme.Spacing.s) {
+                HStack(spacing: Theme.Grid.x1) {
                     Image(theme.iconPreviewImageName(for: colorScheme))
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 32, height: 32)
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .frame(width: Theme.Layout.Crest.m, height: Theme.Layout.Crest.m)
+                        .clipShape(Theme.Radius.smallShape)
                     Circle()
                         .fill(theme.swatchColor)
-                        .frame(width: 16, height: 16)
+                        .frame(width: Theme.Grid.x2, height: Theme.Grid.x2)
                     Spacer(minLength: 0)
                     if selected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.body.weight(.bold))
+                            .font(Theme.Typography.action)
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(.white, theme.swatchColor)
                             // A mark, not text: it keeps its size at the
@@ -152,12 +209,13 @@ struct ThemePicker: View {
                 // Full strength whether picked or not: the ring and the
                 // check say which is picked, not a dimmed name (O4).
                 Text(theme.title)
-                    .font(Theme.Typography.caption.weight(.semibold))
+                    .font(Theme.Typography.rowEmphasized)
                     .foregroundStyle(Color.primary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    .minimumScaleFactor(0.8)
             }
-            .padding(Theme.Spacing.s)
+            // A tile's padding, so the blocks inside keep corners
+            // concentric with its own.
+            .padding(Theme.Grid.x1)
             .background(Theme.Surface.contentCard, in: Theme.Radius.innerShape)
             .overlay {
                 Theme.Radius.innerShape
