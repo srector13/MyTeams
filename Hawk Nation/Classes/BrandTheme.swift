@@ -88,7 +88,11 @@ enum BrandTheme: String, CaseIterable, Identifiable, Sendable {
     // MARK: Palette
 
     /// An app icon's colours, as the designer drew them: the background,
-    /// the arches ("lanes") and the T ("tee").
+    /// the arches ("lanes") and the T ("tee"). The icons themselves are
+    /// rendered from these by `scripts/app-icon/generate.js`: the
+    /// background as the hero's field, lit from above in light appearance
+    /// and from behind the mark in dark, with the lanes as three layers of
+    /// glass over it.
     struct IconColors: Equatable, Sendable {
         let background: String
         let lanes: String
