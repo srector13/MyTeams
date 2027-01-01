@@ -261,6 +261,17 @@ struct SettingsView: View {
             .accessibilityHint("Lists the Wikimedia Commons player photos shown, with their authors and licences.")
             .accessibilityIdentifier("settings.photoCredits")
 
+            // Whose names, crests and data these are, and what the app
+            // does with the reader's own (`LegalView`).
+            NavigationLink {
+                LegalView()
+            } label: {
+                Label("Legal & Privacy", systemImage: "doc.text")
+            }
+            .listCardRow(.middle)
+            .accessibilityHint("Trademark notices, where the data comes from, and the privacy policy.")
+            .accessibilityIdentifier("settings.legal")
+
             LabeledContent {
                 Text(AboutInfo.versionText(info: Bundle.main.infoDictionary))
                     .foregroundStyle(Theme.Palette.metadata)
@@ -623,3 +634,79 @@ struct ListFootnote: View {
 #Preview {
     SettingsView()
 }
+
+// MARK: - Legal & Privacy
+
+/// The words of the Legal & Privacy screen (`LegalView`), which the
+/// site's privacy page repeats (`site/privacy.html`): kept here as plain
+/// text so the two can be checked against each other.
+enum LegalText {
+    /// One titled block of paragraphs.
+    struct Block: Identifiable, Hashable, Sendable {
+        let title: String
+        let paragraphs: [String]
+
+        var id: String { title }
+    }
+
+    static let trademarks = Block(title: "Trademarks", paragraphs: [
+        "myTeams is an independent app. It is not affiliated with, endorsed by or sponsored by ESPN, or by any league, conference, team, school or player.",
+        "Team, school and league names, logos, crests and colors are trademarks of their owners. They appear here only to identify the teams and games you follow.",
+    ])
+
+    static let sources = Block(title: "Where the data comes from", paragraphs: [
+        "Scores, schedules, standings, statistics, rankings, headlines and most photos come from ESPN's publicly available feeds, and belong to ESPN and its licensors. A headline opens the original story.",
+        "Where ESPN has no photo of a player, one may come from Wikimedia Commons, TheSportsDB, or, only if you turn them on, API-Football or FotMob. Photo Credits lists what has been shown and its licences.",
+    ])
+
+    static let privacy = Block(title: "Privacy", paragraphs: [
+        "myTeams has no accounts, no ads, no analytics and no tracking. Its developer collects nothing about you and receives nothing from the app.",
+        "Your teams and settings are kept on your device. With iCloud on, they sync through your own iCloud account, so your devices match; the developer cannot see them.",
+        "To show your teams, the app asks ESPN's servers for the teams and leagues you look at, and loads images from them. As with any website, those servers see your device's IP address. When it looks for a missing player photo, it sends only the player's or club's name or id to the services above.",
+        "An API-Football key you enter is kept in your device's Keychain and sent only to API-Football.",
+        "Calendar access is used only to add the games you choose, and to move a game the app added when it is rescheduled. Score alerts are made on your device; nothing is sent to a notification server.",
+        "Deleting the app removes what it stored on your device. Synced settings can be removed in iCloud settings, under Manage Storage.",
+    ])
+
+    static let all = [trademarks, sources, privacy]
+
+    /// When the privacy text last changed.
+    static let privacyUpdated = "January 2027"
+}
+
+/// Settings → About → Legal & Privacy: the trademark notice, where the
+/// data comes from, and the privacy policy, each a card of plain
+/// paragraphs (`LegalText`).
+struct LegalView: View {
+    var body: some View {
+        List {
+            ForEach(LegalText.all) { block in
+                Section {
+                    VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+                        ForEach(block.paragraphs, id: \.self) { paragraph in
+                            Text(paragraph)
+                                .font(Theme.Typography.body)
+                                .foregroundStyle(Color.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.vertical, Theme.Grid.half)
+                    .listCardRow(.only)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("legal.\(block.title)")
+                } header: {
+                    ListGroupHeader(block.title)
+                } footer: {
+                    if block == LegalText.privacy {
+                        ListFootnote("Privacy policy last updated \(LegalText.privacyUpdated).")
+                    }
+                }
+            }
+        }
+        // Settings' cards on the brand theme's field.
+        .themedList()
+        .navigationTitle("Legal & Privacy")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+

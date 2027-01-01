@@ -1,0 +1,325 @@
+# Upload to TestFlight: archives the app for the App Store and uploads it to
+# App Store Connect, where it appears under TestFlight once Apple has
+# processed it. See docs/TESTFLIGHT.md for the one-time setup and what to do
+# in App Store Connect afterwards.
+#
+# Signing is Apple's cloud signing, through an App Store Connect API key:
+# no certificate or provisioning profile is stored in this repository. With
+# -allowProvisioningUpdates and the key, xcodebuild registers the two App IDs'
+# profiles and signs the export with the team's cloud-managed distribution
+# certificate. That needs three repository secrets:
+#
+#   ASC_KEY_ID          the key's ID (10 characters)
+#   ASC_ISSUER_ID       the issuer ID (a UUID, on the same page)
+#   ASC_KEY_P8_BASE64   the downloaded AuthKey_<id>.p8, base64-encoded
+#
+# The key needs the Admin role (or App Manager with access to cloud-managed
+# distribution certificates).
+#
+# archive_signing input:
+#   auto       (default) adhoc first; if the export cannot sign that archive,
+#              the run archives again with automatic signing and exports that.
+#   adhoc      the archive is signed ad hoc, with each target's entitlements
+#              and no certificate; the export step then signs it for
+#              distribution in the cloud. Nothing is created on the developer
+#              account.
+#   automatic  the archive itself is signed automatically. xcodebuild creates
+#              an Apple Development certificate on the account for the
+#              runner, a new one each run, which can be revoked afterwards
+#              (Certificates, Identifiers & Profiles; "Created via API").
+#
+# upload input: untick to stop after the export and keep the .ipa as an
+# artifact, to see that signing works without sending anything to Apple.
+#
+# Version and build: the version is the project's MARKETING_VERSION unless
+# the `version` input gives one; the build number is the UTC time of the run
+# (YYYYMMDDHHMM), so every upload has a higher one than the last.
+#
+# NOTE: the "Reailty" spelling in the identifiers is intentional. It matches
+# what is registered on the developer portal. Do not "fix" it.
+
+name: Upload to TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version shown in TestFlight, e.g. 2.0.0 (blank = the project''s)'
+        type: string
+        default: ''
+      upload:
+        description: 'Upload to App Store Connect (untick to only build the signed .ipa)'
+        type: boolean
+        default: true
+      archive_signing:
+        description: 'How the archive is signed before the cloud-signed export (auto = adhoc, then automatic if that fails)'
+        type: choice
+        options:
+          - auto
+          - adhoc
+          - automatic
+        default: auto
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+env:
+  TEAM_ID: 68L4YU8U89
+  APP_BUNDLE_ID: PolarReailty.Hawk-Nation
+  WIDGET_BUNDLE_ID: PolarReailty.Hawk-Nation.myTeamWidget
+  SCHEME: myTeams
+
+jobs:
+  testflight:
+    # Same runner image as ios-gate.yml and build-ipa.yml.
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check the API key secrets
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "${ASC_KEY_ID}" ] || missing+=(ASC_KEY_ID)
+          [ -n "${ASC_ISSUER_ID}" ] || missing+=(ASC_ISSUER_ID)
+          [ -n "${ASC_KEY_P8_BASE64}" ] || missing+=(ASC_KEY_P8_BASE64)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing repository secrets: ${missing[*]}. See docs/TESTFLIGHT.md."
+            exit 1
+          fi
+          echo "PASS: the App Store Connect API key secrets are present"
+
+      - name: Diagnostics
+        continue-on-error: true
+        run: |
+          xcodebuild -version
+          sw_vers
+
+      - name: Write the API key
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEY_DIR="$(mktemp -d "${RUNNER_TEMP}/asc.XXXXXX")"
+          KEY_PATH="${KEY_DIR}/AuthKey_${ASC_KEY_ID}.p8"
+          # The secret is the .p8 base64-encoded; a pasted PEM is taken as is.
+          if printf '%s' "$ASC_KEY_P8_BASE64" | grep -q "BEGIN PRIVATE KEY"; then
+            printf '%s\n' "$ASC_KEY_P8_BASE64" > "$KEY_PATH"
+          else
+            printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
+          fi
+          chmod 600 "$KEY_PATH"
+          if ! grep -q "BEGIN PRIVATE KEY" "$KEY_PATH"; then
+            echo "::error::ASC_KEY_P8_BASE64 does not decode to a .p8 private key."
+            exit 1
+          fi
+          echo "ASC_KEY_PATH=${KEY_PATH}" >> "$GITHUB_ENV"
+
+      - name: Resolve the version and build number
+        shell: bash
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          BUILD_NUMBER="$(date -u +%Y%m%d%H%M)"
+          echo "BUILD_NUMBER=${BUILD_NUMBER}" >> "$GITHUB_ENV"
+          if [ -n "${VERSION_INPUT}" ]; then
+            if ! printf '%s' "$VERSION_INPUT" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$'; then
+              echo "::error::version must be up to three numbers, like 2.0.1 (got '${VERSION_INPUT}')."
+              exit 1
+            fi
+            echo "VERSION_SETTING=MARKETING_VERSION=${VERSION_INPUT}" >> "$GITHUB_ENV"
+            echo "Version ${VERSION_INPUT} (${BUILD_NUMBER})"
+          else
+            echo "VERSION_SETTING=" >> "$GITHUB_ENV"
+            echo "Version: the project's MARKETING_VERSION (${BUILD_NUMBER})"
+          fi
+
+      - name: Write ExportOptions.plist
+        shell: bash
+        env:
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/build"
+          OPTS="${RUNNER_TEMP}/build/ExportOptions.plist"
+          python3 - "$OPTS" <<'PY'
+          import os, plistlib, sys
+          options = {
+              "method": "app-store-connect",
+              "destination": "upload" if os.environ["UPLOAD"] == "true" else "export",
+              "signingStyle": "automatic",
+              "teamID": os.environ["TEAM_ID"],
+              # The build number is set at archive time; App Store Connect
+              # must not renumber it.
+              "manageAppVersionAndBuildNumber": False,
+              "uploadSymbols": True,
+          }
+          with open(sys.argv[1], "wb") as f:
+              plistlib.dump(options, f)
+          PY
+          echo "EXPORT_OPTIONS=${OPTS}" >> "$GITHUB_ENV"
+          plutil -p "$OPTS"
+
+      - name: Archive, sign for the App Store and upload
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ARCHIVE_SIGNING: ${{ inputs.archive_signing }}
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          set -euo pipefail
+          ARCHIVE_PATH="${RUNNER_TEMP}/build/myTeams.xcarchive"
+          EXPORT_PATH="${RUNNER_TEMP}/build/export"
+          echo "EXPORT_PATH=${EXPORT_PATH}" >> "$GITHUB_ENV"
+          AUTH=(
+            -allowProvisioningUpdates
+            -authenticationKeyPath "$ASC_KEY_PATH"
+            -authenticationKeyID "$ASC_KEY_ID"
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          )
+
+          # archive <adhoc|automatic>
+          archive() {
+            local mode="$1"
+            rm -rf "$ARCHIVE_PATH"
+            local args=(
+              -project myTeams.xcodeproj -scheme "$SCHEME" -configuration Release
+              -destination 'generic/platform=iOS'
+              -archivePath "$ARCHIVE_PATH"
+              -derivedDataPath ./dd
+              -skipPackagePluginValidation -skipMacroValidation
+              "DEVELOPMENT_TEAM=${TEAM_ID}"
+              "CURRENT_PROJECT_VERSION=${BUILD_NUMBER}"
+            )
+            if [ -n "${VERSION_SETTING}" ]; then
+              args+=("${VERSION_SETTING}")
+            fi
+            if [ "$mode" = "automatic" ]; then
+              args+=(CODE_SIGN_STYLE=Automatic "${AUTH[@]}")
+            else
+              # Ad hoc: each target's entitlements are signed in, with no
+              # certificate and no profile. The export signs for distribution.
+              args+=(CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER=)
+            fi
+            echo "::group::Archive (${mode} signing)"
+            local status=0
+            xcodebuild archive "${args[@]}" 2>&1 | tee "archive-${mode}.log" || status=$?
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              return "$status"
+            fi
+            local app="${ARCHIVE_PATH}/Products/Applications/myTeams.app"
+            if [ ! -d "$app" ] || [ ! -d "${app}/PlugIns/myTeamWidgetExtension.appex" ]; then
+              echo "::error::The archive has no myTeams.app with its widget in it."
+              return 1
+            fi
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${app}/Info.plist" || true
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${app}/Info.plist" || true
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${app}/Info.plist" || true
+            codesign -d --entitlements - "$app" > "app-entitlements-${mode}.txt" 2>/dev/null || true
+            codesign -d --entitlements - "${app}/PlugIns/myTeamWidgetExtension.appex" > "widget-entitlements-${mode}.txt" 2>/dev/null || true
+            return 0
+          }
+
+          # export_archive <mode>: signs in the cloud and, when asked, uploads.
+          export_archive() {
+            local mode="$1"
+            rm -rf "$EXPORT_PATH"
+            echo "::group::Export (${mode} archive)"
+            local status=0
+            xcodebuild -exportArchive \
+              -archivePath "$ARCHIVE_PATH" \
+              -exportOptionsPlist "$EXPORT_OPTIONS" \
+              -exportPath "$EXPORT_PATH" \
+              "${AUTH[@]}" \
+              2>&1 | tee "export-${mode}.log" || status=$?
+            echo "::endgroup::"
+            return "$status"
+          }
+
+          case "$ARCHIVE_SIGNING" in
+            adhoc|automatic)
+              archive "$ARCHIVE_SIGNING"
+              export_archive "$ARCHIVE_SIGNING"
+              ;;
+            *)
+              # auto: ad hoc first, which creates nothing on the developer
+              # account. If the export can't sign that archive, archive
+              # again with automatic signing. A failure App Store Connect
+              # itself reported (the upload was refused) is not retried.
+              if archive adhoc && export_archive adhoc; then
+                echo "Signed from the ad hoc archive."
+              else
+                if [ -f export-adhoc.log ] && grep -Eqi "ITMS-|upload failed|Validation failed|asset validation" export-adhoc.log; then
+                  echo "::error::App Store Connect refused the upload. See export-adhoc.log in the testflight-logs artifact."
+                  exit 1
+                fi
+                echo "::warning::The ad hoc archive could not be built or exported; archiving again with automatic signing."
+                archive automatic
+                export_archive automatic
+              fi
+              ;;
+          esac
+
+          if [ "$UPLOAD" = "true" ]; then
+            {
+              echo "### Uploaded to App Store Connect"
+              echo ""
+              echo "Build \`${BUILD_NUMBER}\`. It appears under TestFlight once Apple has processed it, usually within half an hour. Then add it to your external group (docs/TESTFLIGHT.md)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            ls -la "$EXPORT_PATH"
+            {
+              echo "### Signed .ipa built, not uploaded"
+              echo ""
+              echo "Build \`${BUILD_NUMBER}\`. The .ipa is in this run's artifacts."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the signed .ipa (no upload)
+        if: ${{ !inputs.upload }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: myteams-appstore-ipa-${{ github.run_number }}
+          path: ${{ env.EXPORT_PATH }}/*.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Remove the API key
+        if: always()
+        shell: bash
+        run: |
+          if [ -n "${ASC_KEY_PATH:-}" ]; then
+            rm -f "$ASC_KEY_PATH"
+          fi
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testflight-logs-${{ github.run_number }}
+          path: |
+            archive-*.log
+            export-*.log
+            app-entitlements-*.txt
+            widget-entitlements-*.txt
+            ${{ runner.temp }}/build/ExportOptions.plist
+            ${{ runner.temp }}/build/export/*.plist
+            ${{ runner.temp }}/build/export/*.log
+          if-no-files-found: ignore
+          retention-days: 14
