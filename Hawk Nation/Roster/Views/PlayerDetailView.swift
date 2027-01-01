@@ -830,34 +830,36 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
 
     var body: some View {
         let palette: Theme.HeroPalette = sheetPalette
-        ZStack(alignment: .top) {
+        ScrollView(.vertical) {
+            VStack(spacing: 0) {
+                header(palette)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        headerHeight = height
+                    }
+
+                page
+            }
+        }
+        .scrollIndicators(.hidden)
+        // The compact bar is opaque team colour: nothing to soften there.
+        .scrollEdgeEffectHidden(true, for: .top)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top
+        } action: { _, offset in
+            scrollOffset = max(offset, 0)
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.containerSize.height
+        } action: { _, height in
+            viewportHeight = height
+        }
+        // The hero's light, behind the scroll view rather than beside it
+        // in a stack: a background never adds to the sheet's layout, so
+        // nothing drawn in it can make the sheet wider than the screen.
+        .background(alignment: .top) {
             heroBackdrop(palette)
-
-            ScrollView(.vertical) {
-                VStack(spacing: 0) {
-                    header(palette)
-                        .onGeometryChange(for: CGFloat.self) { proxy in
-                            proxy.size.height
-                        } action: { height in
-                            headerHeight = height
-                        }
-
-                    page
-                }
-            }
-            .scrollIndicators(.hidden)
-            // The compact bar is opaque team colour: nothing to soften there.
-            .scrollEdgeEffectHidden(true, for: .top)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top
-            } action: { _, offset in
-                scrollOffset = max(offset, 0)
-            }
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.containerSize.height
-            } action: { _, height in
-                viewportHeight = height
-            }
         }
         // The grouped page, showing past the foot of a short page.
         .background(Theme.Surface.content)
@@ -936,9 +938,10 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
         closeInset + Theme.Layout.minimumHitTarget + Theme.Grid.x1
     }
 
-    /// Where the hero's picture starts: under the grabber, beside the
-    /// close button rather than below it.
-    private static var heroTopInset: CGFloat { Theme.Grid.x5 + Theme.Grid.x2 }
+    /// Where the hero's picture starts: below the close button's foot
+    /// (its inset and its 44 pt), so nothing in the hero runs under the
+    /// button at any width or text size.
+    private static var heroTopInset: CGFloat { Theme.Grid.x8 }
 
     /// How far the hero's colour runs below the header, so pulling the page
     /// down shows colour rather than the grouped page.
@@ -1021,6 +1024,7 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
     /// faded into the page's own colour; in light it runs on under the
     /// page's rounded corners. The colour beneath it shows only when the
     /// page is pulled down. It reaches into any landscape side insets (B5).
+    /// Exactly as wide as the sheet: its decoration is clipped to it.
     private func heroBackdrop(_ palette: Theme.HeroPalette) -> some View {
         let height: CGFloat = headerHeight + (palette.isDark ? 0 : Theme.Radius.page)
         return ZStack(alignment: .top) {
@@ -1042,15 +1046,22 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
     /// The light and the number behind the hero's picture. The backdrop
     /// drops both where the hero is flat (Reduce Transparency, Increase
     /// Contrast); the number also goes at accessibility text sizes.
+    ///
+    /// Both are wider than a phone (the glow's layer is 460 pt across), so
+    /// they are drawn as an overlay on a clear fill of the backdrop's own
+    /// size: an overlay's content never adds to its view's size, where a
+    /// flexible frame grows to fit a child wider than it was offered.
     private func heroDecoration(_ palette: Theme.HeroPalette) -> some View {
-        ZStack(alignment: .top) {
-            crestGlow(palette)
+        Color.clear
+            .overlay(alignment: .top) {
+                ZStack(alignment: .top) {
+                    crestGlow(palette)
 
-            if !number.isEmpty && !dynamicTypeSize.isAccessibilitySize {
-                jerseyWatermark(palette)
+                    if !number.isEmpty && !dynamicTypeSize.isAccessibilitySize {
+                        jerseyWatermark(palette)
+                    }
+                }
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// The team's crest, blurred, glowing behind the picture

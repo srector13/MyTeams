@@ -1416,9 +1416,10 @@ extension HomeFeed {
 
     /// A live game's stage cut to fit a score card or a row's status
     /// column: "4th Quarter · 0:48" as "4th 0:48", "2nd Half · 67'" as
-    /// "2nd 67'". "Halftime" and anything else stay as they are.
+    /// "2nd 67'", "Extra Time · 105'" as "ET 105'". "Halftime" and
+    /// anything else stay as they are.
     static func shortStage(_ stage: String) -> String {
-        var short = stage
+        var short = stage.replacingOccurrences(of: "Extra Time", with: "ET")
         for word in [" Quarter", " Period", " Half", " Inning"] {
             short = short.replacingOccurrences(of: word, with: "")
         }
@@ -1428,7 +1429,7 @@ extension HomeFeed {
     /// The one line under `entry`'s two teams on its score card: where a
     /// live game is ("3rd 7:21"; the card says "Live" before it), a game
     /// to come's start ("Tomorrow 1:00 AM"), or "Final" and, when it
-    /// wasn't today, its day.
+    /// wasn't today, its weekday ("Final · Sat").
     static func leagueCardStatus(
         of entry: HomeLeagueGame,
         now: Date,
@@ -1441,7 +1442,48 @@ extension HomeFeed {
         case .upcoming:
             return status.primary
         case .final:
-            return [status.primary, status.detail].compactMap { $0 }.joined(separator: " · ")
+            // The weekday is enough within the week's few days of results,
+            // and keeps the line inside the card.
+            guard let start = entry.board.startDate, !calendar.isDate(start, inSameDayAs: now) else {
+                return status.primary
+            }
+            let weekday = start.formatted(
+                Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).weekday(.abbreviated)
+            )
+            return "\(status.primary) · \(weekday)"
+        }
+    }
+
+    /// What `entry`'s row says in its status column, which is narrow and
+    /// may not cut a line short: as `leagueStatus`, but a game to come has
+    /// its time alone on the first line and its day with the broadcast
+    /// beneath ("6:30 PM" over "Tomorrow · ESPN"), the countdown inside the
+    /// hour staying whole over the broadcast; and a live game's stage is
+    /// the short one ("2nd 17:27").
+    static func leagueRowStatus(
+        of entry: HomeLeagueGame,
+        now: Date,
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> HomeLeagueStatus {
+        let status = leagueStatus(of: entry, now: now, calendar: calendar)
+        switch entry.phase {
+        case .live:
+            return HomeLeagueStatus(primary: status.primary, detail: status.detail.map(shortStage), isLive: true)
+        case .final:
+            return status
+        case .upcoming:
+            guard let start = entry.board.startDate else { return status }
+            let untilStart = start.timeIntervalSince(now)
+            if untilStart > 0, untilStart < GameCardContent.countdownWindow {
+                return status
+            }
+            let time = GameCardContent.timeLabel(of: start, calendar: calendar)
+            let label = status.primary
+            let day = label.hasSuffix(time)
+                ? String(label.dropLast(time.count)).trimmingCharacters(in: .whitespaces)
+                : label
+            let detail = [day, status.detail ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            return HomeLeagueStatus(primary: time, detail: detail.isEmpty ? nil : detail, isLive: false)
         }
     }
 

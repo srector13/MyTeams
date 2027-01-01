@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import myTeams
@@ -588,6 +589,148 @@ struct GameSheetHeaderTests {
         #expect(GameDetailView.collapseStep(offset: 900, headerHeight: 280, barHeight: 68) == 1)
         // Before the header has been measured there is nothing to collapse.
         #expect(GameDetailView.collapseStep(offset: 0, headerHeight: 0, barHeight: 68) == 0)
+    }
+}
+
+@Suite("Game sheet paired accents")
+struct GameSheetAccentTests {
+    private func pair(
+        _ teamFill: String, _ teamAlternate: String,
+        _ opponentFill: String?, _ opponentAlternate: String?,
+        _ scheme: ColorScheme
+    ) -> GameSheetAccents {
+        GameSheetAccents(
+            teamFill: teamFill, teamAlternate: teamAlternate,
+            opponentFill: opponentFill, opponentAlternate: opponentAlternate,
+            scheme: scheme
+        )
+    }
+
+    @Test("Two reds read as one colour; a red and a blue, or a navy and a light blue, do not")
+    func tooClose() {
+        // The Chiefs' red beside the 49ers', the Cardinals' and the Falcons'.
+        #expect(GameSheetAccents.tooClose("E31837", "AA0000"))
+        #expect(GameSheetAccents.tooClose("E31837", "A40227"))
+        #expect(GameSheetAccents.tooClose("E31837", "A71930"))
+        // The Jayhawks' blue beside another royal blue.
+        #expect(GameSheetAccents.tooClose("0051BA", "005CA6"))
+        // Apart in hue.
+        #expect(!GameSheetAccents.tooClose("E31837", "0080C6"))
+        #expect(!GameSheetAccents.tooClose("E31837", "00B140"))
+        // One family, far apart in lightness.
+        #expect(!GameSheetAccents.tooClose("002A5C", "A7C6ED"))
+        // A grey beside a vivid colour is its own family; two greys are one.
+        #expect(!GameSheetAccents.sameFamily("E31837", "808080"))
+        #expect(GameSheetAccents.sameFamily("808080", "8A8A8E"))
+        #expect(GameSheetAccents.tooClose("808080", "8A8A8E"))
+        #expect(!GameSheetAccents.tooClose("000000", "8A8A8E"))
+        // Not colours.
+        #expect(!GameSheetAccents.tooClose("", "E31837"))
+    }
+
+    @Test("49ers at Chiefs: the followed team keeps its red, the opponent goes neutral")
+    func sameColour() {
+        // The 49ers' gold is no lighter or darker than the Chiefs' red, so
+        // it would differ in hue alone: a grey instead, darker than the
+        // red on a light card and lighter on a dark one.
+        let light = pair("E31837", "FFB612", "AA0000", "B3995D", .light)
+        #expect(light.team == "E31837")
+        #expect(light.opponent == "48484A")
+        let dark = pair("E31837", "FFB612", "AA0000", "B3995D", .dark)
+        #expect(dark.team == TeamColors.accentHex("E31837", alternate: "FFB612", on: TeamColors.darkAccentSurfaceHex))
+        #expect(dark.opponent == "C7C7CC")
+    }
+
+    @Test("The opponent's alternate colour is taken where it reads on the card and stands apart")
+    func alternate() {
+        // The Falcons' black on a light card; the Cardinals' white on a dark one.
+        #expect(pair("E31837", "FFB612", "A71930", "000000", .light).opponent == "000000")
+        #expect(pair("E31837", "FFB612", "A40227", "FFFFFF", .dark).opponent == "FFFFFF")
+        // White does not read on a light card: a neutral there.
+        #expect(pair("E31837", "FFB612", "A40227", "FFFFFF", .light).opponent == "48484A")
+        // Two blues, the opponent's alternate white: grey in light, white in dark.
+        #expect(pair("0051BA", "E8000D", "005CA6", "FFFFFF", .light).opponent == "8A8A8E")
+        #expect(pair("0051BA", "E8000D", "005CA6", "FFFFFF", .dark).opponent == "FFFFFF")
+    }
+
+    @Test("Apart in hue but not in lightness: the opponent keeps its hue, darker or lighter")
+    func sameLightness() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let surface = GameSheetAccents.surfaceHex(scheme: scheme)
+            // The Chargers' blue and Austin's green beside the Chiefs' red.
+            for opponentFill in ["0080C6", "00B140"] {
+                let accents = pair("E31837", "FFB612", opponentFill, nil, scheme)
+                let raw = TeamColors.accentHex(opponentFill, on: surface)
+                #expect(accents.opponent != raw)
+                #expect(try #require(TeamColors.hueGap(accents.opponent, raw)) < 15)
+                #expect(GameSheetAccents.lightnessGap(accents.team, accents.opponent) >= GameSheetAccents.minimumLightnessGap)
+            }
+        }
+        // Darker on a light card, lighter on a dark one: the way that reads.
+        let lightBlue = try #require(TeamColors.oklch(hex: pair("E31837", "FFB612", "0080C6", nil, .light).opponent))
+        let darkBlue = try #require(TeamColors.oklch(hex: pair("E31837", "FFB612", "0080C6", nil, .dark).opponent))
+        #expect(lightBlue.lightness < darkBlue.lightness)
+    }
+
+    @Test("A pair already apart is left as it is; no colour at all is a neutral")
+    func untouched() {
+        // Sporting's navy and Salt Lake's claret.
+        let accents = pair("002A5C", "A7C6ED", "A32035", "DAA900", .light)
+        #expect(accents.team == "002A5C")
+        #expect(accents.opponent == "A32035")
+        // The Raiders' black beside the Chiefs' red on a light card.
+        #expect(pair("E31837", "FFB612", "000000", "A5ACAF", .light).opponent == "000000")
+        #expect(pair("E31837", "FFB612", nil, nil, .light).opponent == "48484A")
+        #expect(pair("E31837", "FFB612", "", "", .dark).opponent == "C7C7CC")
+        #expect(pair("E31837", "FFB612", "not a colour", nil, .light).opponent == "48484A")
+    }
+
+    @Test("Every pair reads on the card and differs in lightness, in both appearances")
+    func everyPair() {
+        // Reds, blues, navies, greens, golds, a purple, an orange, black, white and a grey.
+        let colours = [
+            "E31837", "AA0000", "A40227", "BD1C36", "0051BA", "005CA6", "0080C6", "002A5C", "004687", "132448",
+            "00B140", "125740", "FFB612", "B3995D", "D3BC8D", "4F2683", "FB4F14", "000000", "FFFFFF", "808080",
+        ]
+        for scheme in [ColorScheme.light, .dark] {
+            let surface = GameSheetAccents.surfaceHex(scheme: scheme)
+            for teamFill in colours {
+                for opponentFill in colours {
+                    let accents = pair(teamFill, "", opponentFill, nil, scheme)
+                    let label: Comment = "\(teamFill) v \(opponentFill), \(scheme)"
+                    #expect(accents.team == TeamColors.accentHex(teamFill, alternate: "", on: surface), label)
+                    #expect(GameSheetAccents.lightnessGap(accents.team, accents.opponent) >= GameSheetAccents.minimumLightnessGap, label)
+                    #expect(!GameSheetAccents.tooClose(accents.team, accents.opponent), label)
+                    let onCard = TeamColors.contrastRatio(accents.opponent, surface) ?? 0
+                    #expect(onCard >= TeamColors.minimumAccentContrast, label)
+                }
+            }
+        }
+    }
+
+    @Test("The neutrals read on their cards")
+    func neutrals() {
+        for scheme in [ColorScheme.light, .dark] {
+            let surface = GameSheetAccents.surfaceHex(scheme: scheme)
+            for neutral in GameSheetAccents.neutrals(scheme: scheme) {
+                #expect((TeamColors.contrastRatio(neutral, surface) ?? 0) >= TeamColors.minimumAccentContrast)
+            }
+        }
+    }
+}
+
+@Suite("Game sheet header fade")
+struct GameSheetHeaderFadeTests {
+    @Test("A line is whole where the first one rests and gone when it touches the buttons")
+    func lineOpacity() {
+        // The buttons' foot 60 pt down the sheet; the first line rests 16 pt under it.
+        #expect(GameDetailView.heroLineOpacity(top: 76, foot: 60) == 1)
+        #expect(GameDetailView.heroLineOpacity(top: 300, foot: 60) == 1)
+        #expect(GameDetailView.heroLineOpacity(top: 68, foot: 60) == 0.5)
+        #expect(GameDetailView.heroLineOpacity(top: 60, foot: 60) == 0)
+        // Under the buttons, and scrolled off the top.
+        #expect(GameDetailView.heroLineOpacity(top: 30, foot: 60) == 0)
+        #expect(GameDetailView.heroLineOpacity(top: -200, foot: 60) == 0)
     }
 }
 

@@ -234,10 +234,13 @@ struct HomeLeagueScoreCardPlaceholder: View {
 /// side, each its crest, poll rank (college), short name and score, the
 /// side ahead or the winner picked out; and where the game stands in one
 /// column at the trailing end — "Live" by the dot over its stage, its
-/// start over the broadcast, "Final" over its day — so the scores line up
-/// down the list. A favorite's game has a bar in the team's accent at its
-/// leading edge and the star beside its name. At accessibility sizes the
-/// status goes beneath the teams.
+/// time over its day and broadcast, "Final" over its day
+/// (`HomeFeed.leagueRowStatus`). The column is the same width on every
+/// row with a score, so the scores line up down the list, and grows only
+/// for a game to come, whose day and channel run longer; its first line
+/// is never cut short. A favorite's game has a bar in the team's accent at
+/// its leading edge and the star beside its name. At accessibility sizes
+/// the status goes beneath the teams.
 ///
 /// One element to VoiceOver: the button around it carries the game's
 /// label (`HomeLeagueGame.accessibilityLabel(now:)`).
@@ -250,11 +253,14 @@ struct HomeLeagueGameRow: View {
 
     @ScaledMetric(relativeTo: .subheadline) private var crestSize: CGFloat = Theme.Layout.Crest.s
     @ScaledMetric(relativeTo: .subheadline) private var statusWidth: CGFloat = 96
+    /// The widest the status column grows for a long day and channel,
+    /// before that line gives way at its tail.
+    @ScaledMetric(relativeTo: .subheadline) private var statusMaxWidth: CGFloat = 152
 
     private var stacksStatus: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        let status = HomeFeed.leagueStatus(of: entry, now: now)
+        let status = HomeFeed.leagueRowStatus(of: entry, now: now)
         let layout = stacksStatus
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Grid.x1))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Grid.x2))
@@ -316,7 +322,8 @@ struct HomeLeagueGameRow: View {
     }
 
     /// Where the game stands: the line, the live dot before it, and the
-    /// detail beneath in the metadata grey.
+    /// detail beneath in the metadata grey. The first line keeps its full
+    /// width; only the detail may give way, at its tail.
     private func statusView(_ status: HomeLeagueStatus) -> some View {
         VStack(alignment: stacksStatus ? .leading : .trailing, spacing: 0) {
             HStack(spacing: Theme.Grid.half) {
@@ -328,16 +335,25 @@ struct HomeLeagueGameRow: View {
                     .font(Theme.Typography.rowEmphasized)
                     .foregroundStyle(Color.primary)
             }
+            .fixedSize(horizontal: !stacksStatus, vertical: false)
             if let detail = status.detail {
-                Text(status.isLive ? HomeFeed.shortStage(detail) : detail)
+                Text(detail)
                     .font(Theme.Typography.metadata)
                     .foregroundStyle(Theme.Palette.metadata)
+                    .truncationMode(.tail)
             }
         }
         .monospacedDigit()
         .multilineTextAlignment(stacksStatus ? .leading : .trailing)
         .lineLimit(stacksStatus ? nil : 1)
-        .frame(width: stacksStatus ? nil : statusWidth, alignment: stacksStatus ? .leading : .trailing)
+        .frame(
+            minWidth: stacksStatus ? nil : statusWidth,
+            maxWidth: stacksStatus ? nil : statusMaxWidth,
+            alignment: stacksStatus ? .leading : .trailing
+        )
+        // As wide as its lines, within those bounds: the teams take the
+        // rest of the row.
+        .fixedSize(horizontal: !stacksStatus, vertical: false)
     }
 }
 

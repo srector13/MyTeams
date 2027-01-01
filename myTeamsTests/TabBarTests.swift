@@ -665,13 +665,29 @@ struct TeamHeroCollapseTests {
         #expect(TeamHeroCollapse.heldOffset(50, heroHeight: 0) == 0)
     }
 
-    @Test("The bar turns to the page's colours once the page is behind its title")
-    func collapsed() {
-        #expect(!TeamHeroCollapse.isCollapsed(offset: 0, heroHeight: 240))
-        #expect(!TeamHeroCollapse.isCollapsed(offset: 240, heroHeight: 240))
-        #expect(TeamHeroCollapse.isCollapsed(offset: 240 + TeamHeroCollapse.barTitleInset, heroHeight: 240))
-        #expect(!TeamHeroCollapse.isCollapsed(offset: 0, heroHeight: 0))
-        #expect(TeamHeroCollapse.isCollapsed(offset: 1, heroHeight: 0))
+    @Test("The bar takes over in the last quarter of the collapse, and the team colour behind the hero is gone by its end")
+    func barTakesOver() {
+        #expect(!TeamHeroCollapse.showsBarTitle(progress: 0, reduceMotion: false))
+        #expect(!TeamHeroCollapse.showsBarTitle(progress: 0.75, reduceMotion: false))
+        #expect(TeamHeroCollapse.showsBarTitle(progress: 0.8, reduceMotion: false))
+        #expect(TeamHeroCollapse.showsBarTitle(progress: 1, reduceMotion: false))
+
+        // Whole while the hero is on show, then out as the title comes in.
+        #expect(TeamHeroCollapse.backdropOpacity(progress: 0, reduceMotion: false) == 1)
+        #expect(TeamHeroCollapse.backdropOpacity(progress: 0.75, reduceMotion: false) == 1)
+        #expect(TeamHeroCollapse.backdropOpacity(progress: 0.875, reduceMotion: false) == 0.5)
+        #expect(TeamHeroCollapse.backdropOpacity(progress: 1, reduceMotion: false) == 0)
+        for step in 0...20 {
+            let progress = CGFloat(step) / 20
+            let title = Theme.heroCompactOpacity(progress: progress, reduceMotion: false)
+            #expect(TeamHeroCollapse.backdropOpacity(progress: progress, reduceMotion: false) == 1 - title)
+        }
+
+        // Under Reduce Motion both switch together, near the end.
+        #expect(!TeamHeroCollapse.showsBarTitle(progress: 0.85, reduceMotion: true))
+        #expect(TeamHeroCollapse.backdropOpacity(progress: 0.85, reduceMotion: true) == 1)
+        #expect(TeamHeroCollapse.showsBarTitle(progress: 0.9, reduceMotion: true))
+        #expect(TeamHeroCollapse.backdropOpacity(progress: 0.9, reduceMotion: true) == 0)
     }
 
     @Test("A pull stretches the light; the watermark drifts at half the page's pace, and not under Reduce Motion")
@@ -683,38 +699,40 @@ struct TeamHeroCollapseTests {
         #expect(TeamHeroCollapse.watermarkShift(offset: 100, reduceMotion: true) == 0)
     }
 
-    @Test("The hero fades as it scrolls under the bar, and the bar's title takes over in the last quarter")
+    @Test("The hero fades as it scrolls under the bar, and the bar takes over in the last quarter")
     @MainActor
     func chromeFollowsTheScroll() {
         let chrome = TeamPageChrome(headerHeight: 240)
         #expect(chrome.heroContentOpacity == 1)
         #expect(!chrome.showsBarTitle)
-        #expect(!chrome.isCollapsed)
 
         chrome.scrolled(to: 120, reduceMotion: false)
         #expect(chrome.heroContentOpacity == 0.5)
         #expect(!chrome.showsBarTitle)
 
+        chrome.scrolled(to: 180, reduceMotion: false)
+        #expect(!chrome.showsBarTitle)
+
         chrome.scrolled(to: 200, reduceMotion: false)
         #expect(chrome.showsBarTitle)
-        #expect(!chrome.isCollapsed)
 
-        // Well down the page: the hero is drawn as at its foot.
+        // Well down the page: the hero is drawn as at its foot, and
+        // nothing of it or its colour is left.
         chrome.scrolled(to: 1_500, reduceMotion: false)
         #expect(chrome.heroOffset == 240)
+        #expect(chrome.collapseProgress == 1)
         #expect(chrome.heroContentOpacity == 0)
+        #expect(TeamHeroCollapse.backdropOpacity(progress: chrome.collapseProgress, reduceMotion: false) == 0)
         #expect(chrome.showsBarTitle)
-        #expect(chrome.isCollapsed)
 
         // Pulled past the top: the hero is whole again.
         chrome.scrolled(to: -30, reduceMotion: false)
         #expect(chrome.heroOffset == -30)
         #expect(chrome.heroContentOpacity == 1)
         #expect(!chrome.showsBarTitle)
-        #expect(!chrome.isCollapsed)
     }
 
-    @Test("Under Reduce Motion the bar's title switches near the end of the collapse")
+    @Test("Under Reduce Motion the bar takes over near the end of the collapse")
     @MainActor
     func chromeReducedMotion() {
         let chrome = TeamPageChrome(headerHeight: 240)
@@ -728,22 +746,19 @@ struct TeamHeroCollapseTests {
     @MainActor
     func chromeRestored() {
         let reopened = TeamPageChrome(headerHeight: 240, offset: 800)
-        #expect(reopened.isCollapsed)
         #expect(reopened.showsBarTitle)
         #expect(reopened.heroContentOpacity == 0)
 
         let atTop = TeamPageChrome(headerHeight: 240, offset: 0)
-        #expect(!atTop.isCollapsed)
         #expect(!atTop.showsBarTitle)
 
-        // Scrolled a little before the hero was measured: collapsed until
-        // its height says otherwise.
+        // Scrolled a little before the hero was measured: the bar's until
+        // the hero's height says otherwise.
         let unmeasured = TeamPageChrome()
         unmeasured.scrolled(to: 40, reduceMotion: false)
-        #expect(unmeasured.isCollapsed)
+        #expect(unmeasured.showsBarTitle)
         unmeasured.headerHeight = 240
         unmeasured.update(reduceMotion: false)
-        #expect(!unmeasured.isCollapsed)
         #expect(!unmeasured.showsBarTitle)
         #expect(unmeasured.heroOffset == 40)
     }

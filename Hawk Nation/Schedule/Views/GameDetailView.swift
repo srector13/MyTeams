@@ -36,6 +36,7 @@ struct GameDetailView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     /// The header's height at the default text size, the buttons' band
     /// included; it grows with the text on it. At the large detent, at the
@@ -137,24 +138,26 @@ struct GameDetailView: View {
         side == followedSide ? teamColumnLabel : opponentColumnLabel
     }
 
-    /// The followed team's accent for marks on a card (F3): the paired
-    /// stat bars and the win-probability line.
-    private var teamAccent: Color { TeamColors.accent(for: team) }
+    /// The two teams' accents for marks on a card, in the appearance on
+    /// screen: the paired stat bars, their legend and the win-probability
+    /// line. The opponent's is moved off the followed team's where the two
+    /// would read as one colour (`GameSheetAccents`).
+    private var accents: GameSheetAccents {
+        GameSheetAccents(
+            teamFill: TeamColors.fillHex(for: team),
+            teamAlternate: team.alternateColorHex,
+            opponentFill: opponentColorHex,
+            opponentAlternate: opponentSide?.alternateColor,
+            scheme: colorScheme
+        )
+    }
+
+    /// The followed team's accent (F3).
+    private var teamAccent: Color { Color(hexString: accents.team) }
 
     /// The opponent's accent, from the colours the summary's header gives
     /// it; a neutral grey when it gives none, rather than a made-up colour.
-    private var opponentAccent: Color {
-        guard let side = opponentSide, !side.color.isEmpty else { return Color(uiColor: .systemGray3) }
-        let standIn = TeamRef(
-            league: team.league,
-            espnID: game.opponentID.isEmpty ? game.opponent : game.opponentID,
-            displayName: game.opponent, shortName: game.opponent,
-            abbreviation: side.abbreviation, location: "",
-            colorHex: side.color, alternateColorHex: side.alternateColor,
-            logoURL: nil, logoDarkURL: nil, logoAsset: nil
-        )
-        return TeamColors.accent(for: standIn)
-    }
+    private var opponentAccent: Color { Color(hexString: accents.opponent) }
 
     /// A side's accent, for the comparison rows' bars and their legend.
     private func accent(_ side: MatchupSide) -> Color {
@@ -349,13 +352,30 @@ struct GameDetailView: View {
         return (progress * 20).rounded() / 20
     }
 
-    /// The header text's opacity as it scrolls up towards the buttons: it
-    /// is gone before it reaches them. Under Reduce Motion it switches,
-    /// with the compact scoreboard, at nine tenths.
+    /// The header text's opacity as the header scrolls away: it dims with
+    /// the collapse. Under Reduce Motion it switches, with the compact
+    /// scoreboard, at nine tenths. Each line is also gone by the time it
+    /// reaches the buttons, wherever it sits (`heroLineOpacity`).
     private var heroTextOpacity: Double {
         if settings.reduceMotion { return collapseProgress >= 0.9 ? 0 : 1 }
         return Double(1 - collapseProgress)
     }
+
+    /// How far over a line of the header fades as it nears the buttons.
+    nonisolated static let heroLineFade: CGFloat = Theme.Grid.x2
+
+    /// The opacity of one line of the header as it scrolls up towards the
+    /// buttons: full while its top is `heroLineFade` or more below their
+    /// foot, which is where the first line rests, and gone by the time it
+    /// touches it, so nothing is ever read through a button. `top` and
+    /// `foot` are measured from the sheet's top edge.
+    nonisolated static func heroLineOpacity(top: CGFloat, foot: CGFloat) -> Double {
+        Double(min(max((top - foot) / heroLineFade, 0), 1))
+    }
+
+    /// The foot of the share and close buttons, from the sheet's top edge:
+    /// their band less the gap under them.
+    private var buttonFoot: CGFloat { buttonClearance - Theme.Grid.x1 }
 
     /// The compact scoreboard's opacity between the buttons
     /// (`Theme.heroCompactOpacity`).
@@ -543,7 +563,7 @@ struct GameDetailView: View {
     }
 
     private func scoreboard(_ headline: GameSheetHeadline) -> some View {
-        GameSheetScoreboard(headline: headline, isCompact: !showsGround) { side, size in
+        GameSheetScoreboard(headline: headline, isCompact: !showsGround, fadeFoot: buttonFoot) { side, size in
             crest(side, size: size, onHex: headerPalette.fillHex)
         }
     }
@@ -1288,7 +1308,7 @@ struct GameDetailView: View {
     /// The scoreboard on a plain card, light, at the screen's scale.
     private func renderShareImage() -> Image? {
         guard sheetScores != nil else { return nil }
-        let card = GameSheetScoreboard(headline: headline(compact: false), isCompact: false) { side, size in
+        let card = GameSheetScoreboard(headline: headline(compact: false), isCompact: false, fadeFoot: nil) { side, size in
             crest(side, size: size, onHex: Self.sharePalette.fillHex)
         }
         .heroPalette(Self.sharePalette)
@@ -1427,26 +1447,41 @@ struct GameSheetHeadline: Equatable, Sendable {
 /// the home crest with each side's name under its crest, then the result
 /// and one line of detail. Drawn in the hero palette above it. At
 /// accessibility text sizes the figure sits above the two sides, so none
-/// of the three is squeezed into a third of the width.
+/// of the three is squeezed into a third of the width; there the crests
+/// keep their standard size and the figure stops growing at the first
+/// accessibility size, so the header leaves room for the page.
+///
+/// On a sheet each line fades as it scrolls up to the buttons
+/// (`fadeFoot`, their foot from the sheet's top edge); `nil`, as on
+/// Share's card, leaves the lines alone.
 private struct GameSheetScoreboard<Crest: View>: View {
     let headline: GameSheetHeadline
     /// The medium detent's shorter header: the detail keeps to one line.
     let isCompact: Bool
+    let fadeFoot: CGFloat?
     let crest: @MainActor (MatchupSide, CGFloat) -> Crest
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The crests, which scale with the team names under them (B-3).
-    @ScaledMetric(relativeTo: .subheadline) private var crestSize: CGFloat = Theme.Layout.Crest.l
+    @ScaledMetric(relativeTo: .subheadline) private var scaledCrestSize: CGFloat = Theme.Layout.Crest.l
 
     init(
         headline: GameSheetHeadline,
         isCompact: Bool,
+        fadeFoot: CGFloat?,
         @ViewBuilder crest: @escaping @MainActor (MatchupSide, CGFloat) -> Crest
     ) {
         self.headline = headline
         self.isCompact = isCompact
+        self.fadeFoot = fadeFoot
         self.crest = crest
+    }
+
+    /// The crests' side: scaled with the text up to the largest standard
+    /// size, and the standard 48 pt at the accessibility sizes.
+    private var crestSize: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? Theme.Layout.Crest.l : scaledCrestSize
     }
 
     /// The side whose figure is picked out, when one is.
@@ -1460,6 +1495,7 @@ private struct GameSheetScoreboard<Crest: View>: View {
     var body: some View {
         VStack(spacing: Theme.Grid.x1) {
             HeroEyebrow(headline.eyebrow, isLive: headline.isLive)
+                .fadesUnderButtons(foot: fadeFoot)
 
             matchup
                 // "Chargers 6, Chiefs 22", not loose figures and names.
@@ -1471,6 +1507,7 @@ private struct GameSheetScoreboard<Crest: View>: View {
                 Text(result)
                     .font(Theme.Typography.headline)
                     .multilineTextAlignment(.center)
+                    .fadesUnderButtons(foot: fadeFoot)
             }
 
             if !headline.detail.isEmpty {
@@ -1479,6 +1516,7 @@ private struct GameSheetScoreboard<Crest: View>: View {
                     .heroSecondaryInk()
                     .multilineTextAlignment(.center)
                     .lineLimit(isCompact ? 1 : 3)
+                    .fadesUnderButtons(foot: fadeFoot)
             }
         }
         .frame(maxWidth: .infinity)
@@ -1489,11 +1527,16 @@ private struct GameSheetScoreboard<Crest: View>: View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: Theme.Grid.x1) {
                 figure
+                    // Already a hero's size: it stops at the first
+                    // accessibility size, and the lines under it go on.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                    .fadesUnderButtons(foot: fadeFoot)
 
                 HStack(alignment: .top, spacing: Theme.Grid.x1) {
                     side(.away)
                     side(.home)
                 }
+                .fadesUnderButtons(foot: fadeFoot)
             }
         } else {
             VStack(spacing: Theme.Grid.half) {
@@ -1503,6 +1546,7 @@ private struct GameSheetScoreboard<Crest: View>: View {
                         .frame(maxWidth: .infinity)
                     crest(.home, crestSize)
                 }
+                .fadesUnderButtons(foot: fadeFoot)
 
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Grid.x1) {
                     name(.away)
@@ -1510,6 +1554,7 @@ private struct GameSheetScoreboard<Crest: View>: View {
                     name(.home)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
+                .fadesUnderButtons(foot: fadeFoot)
             }
         }
     }
@@ -1554,6 +1599,36 @@ private struct GameSheetScoreboard<Crest: View>: View {
         } else {
             label
         }
+    }
+}
+
+/// Fades a line of a sheet's header out as it scrolls up to the share and
+/// close buttons (`GameDetailView.heroLineOpacity(top:foot:)`), by where
+/// the line is on screen, so it follows the scroll without the sheet
+/// redrawing. A change of opacity only: nothing moves.
+private struct FadesUnderButtons: ViewModifier {
+    /// The buttons' foot, from the sheet's top edge; `nil` for no fade.
+    let foot: CGFloat?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let foot {
+            content
+                .visualEffect { effect, proxy in
+                    effect.opacity(GameDetailView.heroLineOpacity(
+                        top: proxy.frame(in: .scrollView(axis: .vertical)).minY,
+                        foot: foot
+                    ))
+                }
+        } else {
+            content
+        }
+    }
+}
+
+private extension View {
+    func fadesUnderButtons(foot: CGFloat?) -> some View {
+        modifier(FadesUnderButtons(foot: foot))
     }
 }
 
@@ -1693,6 +1768,137 @@ private struct TwoTeamGlow: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+}
+
+// MARK: - Paired accents
+
+/// The two teams' accents where a game sheet sets them side by side (the
+/// comparison rows' bars, their legend, the win-probability line), for one
+/// colour scheme, as six hex digits. Pure, so the tests drive it.
+///
+/// Each is the team's accent for a card (`TeamColors.accentHex`). Two that
+/// would read as one colour (the 49ers' red beside the Chiefs') are no use
+/// as a pair: then the followed team keeps its accent and the opponent
+/// takes its alternate colour, where that reads on the card and stands
+/// apart from the followed team's; else a neutral grey. Two of different
+/// hues but one lightness (a red beside a green) keep their hues, and the
+/// opponent's is made darker or lighter. Either way the pair differs in
+/// lightness, not in hue alone, so it still reads without colour vision.
+struct GameSheetAccents: Equatable, Sendable {
+    var team: String
+    var opponent: String
+
+    /// Two colours of one family (`sameFamily`) closer in OKLCH lightness
+    /// than this read as one colour.
+    static let familyLightnessGap = 0.2
+
+    /// The least the two accents differ in OKLCH lightness.
+    static let minimumLightnessGap = 0.15
+
+    /// How far past `minimumLightnessGap` a shifted accent aims, so a
+    /// colour clipped to what the screen can show still clears it.
+    static let lightnessMargin = 0.03
+
+    /// Below this OKLCH chroma a colour is as good as a grey beside a
+    /// team colour: its hue no longer sets it apart.
+    static let mutedChroma = 0.05
+
+    /// The card surface an accent must read on (`TeamColors.accentHex`).
+    static func surfaceHex(scheme: ColorScheme) -> String {
+        scheme == .dark ? TeamColors.darkAccentSurfaceHex : TeamColors.lightAccentSurfaceHex
+    }
+
+    /// The neutral greys an opponent falls back to, each readable on the
+    /// scheme's card, nearest the secondary label's grey first. Spread so
+    /// that one of them is `minimumLightnessGap` from any accent.
+    static func neutrals(scheme: ColorScheme) -> [String] {
+        scheme == .dark ? ["98989D", "C7C7CC", "F2F2F7", "7C7C80"] : ["8A8A8E", "48484A", "1C1C1E"]
+    }
+
+    /// How far apart two colours are in OKLCH lightness, 0 to 1; 0 when
+    /// either is not a colour.
+    static func lightnessGap(_ first: String, _ second: String) -> Double {
+        guard let a = TeamColors.oklch(hex: first), let b = TeamColors.oklch(hex: second) else { return 0 }
+        return abs(a.lightness - b.lightness)
+    }
+
+    /// Whether two colours are of one family: both vivid and within the
+    /// kit's blending gap of hue (`TeamColors.maximumBlendHueGap`), or
+    /// both muted. A grey beside a vivid colour is not.
+    static func sameFamily(_ first: String, _ second: String) -> Bool {
+        guard let a = TeamColors.oklch(hex: first), let b = TeamColors.oklch(hex: second) else { return false }
+        if min(a.chroma, b.chroma) < mutedChroma {
+            return abs(a.chroma - b.chroma) < mutedChroma
+        }
+        guard let gap = TeamColors.hueGap(first, second) else { return true }
+        return gap <= TeamColors.maximumBlendHueGap
+    }
+
+    /// Whether two accents would read as one colour side by side: of one
+    /// family and close in lightness.
+    static func tooClose(_ first: String, _ second: String) -> Bool {
+        sameFamily(first, second) && lightnessGap(first, second) < familyLightnessGap
+    }
+
+    /// Whether `candidate` can stand in for the opponent's accent beside
+    /// `team`: it reads on the card, is not `tooClose`, and differs from
+    /// `team` in lightness.
+    static func standsApart(_ candidate: String, from team: String, on surface: String) -> Bool {
+        guard let contrast = TeamColors.contrastRatio(candidate, surface),
+              contrast >= TeamColors.minimumAccentContrast
+        else { return false }
+        return !tooClose(team, candidate) && lightnessGap(team, candidate) >= minimumLightnessGap
+    }
+
+    /// `accent` with its hue kept and its lightness moved away from
+    /// `team`'s until the two differ by `minimumLightnessGap`: further the
+    /// way it already leans, else the other way, whichever still reads on
+    /// the card. `nil` when neither does.
+    static func separatingLightness(_ accent: String, from team: String, on surface: String) -> String? {
+        guard let color = TeamColors.oklch(hex: accent), let teamColor = TeamColors.oklch(hex: team) else { return nil }
+        let step = minimumLightnessGap + lightnessMargin
+        let lighter = teamColor.lightness + step
+        let darker = teamColor.lightness - step
+        let targets = color.lightness >= teamColor.lightness ? [lighter, darker] : [darker, lighter]
+        for lightness in targets where lightness > 0 && lightness < 1 {
+            let candidate = TeamColors.hex(TeamColors.OKLCH(lightness: lightness, chroma: color.chroma, hue: color.hue))
+            if standsApart(candidate, from: team, on: surface) { return candidate }
+        }
+        return nil
+    }
+
+    /// - Parameters:
+    ///   - teamFill: the followed team's colour (`TeamColors.fillHex(for:)`).
+    ///   - teamAlternate: its alternate colour, or empty.
+    ///   - opponentFill: the opponent's colour as the summary gives it;
+    ///     `nil` when it gives none, which is drawn in a neutral.
+    ///   - opponentAlternate: the opponent's alternate colour, if any.
+    ///   - scheme: the colour scheme on screen.
+    init(teamFill: String, teamAlternate: String, opponentFill: String?, opponentAlternate: String?, scheme: ColorScheme) {
+        let surface = Self.surfaceHex(scheme: scheme)
+        let team = TeamColors.accentHex(teamFill, alternate: teamAlternate, on: surface)
+        self.team = team
+
+        if let opponentFill, TeamColors.relativeLuminance(hex: opponentFill) != nil {
+            let accent = TeamColors.accentHex(opponentFill, alternate: opponentAlternate, on: surface)
+            if !Self.tooClose(team, accent) {
+                // Apart in hue: keep it, at a lightness of its own.
+                if Self.lightnessGap(team, accent) >= Self.minimumLightnessGap {
+                    opponent = accent
+                    return
+                }
+                if let shifted = Self.separatingLightness(accent, from: team, on: surface) {
+                    opponent = shifted
+                    return
+                }
+            } else if let opponentAlternate, Self.standsApart(opponentAlternate, from: team, on: surface) {
+                opponent = opponentAlternate
+                return
+            }
+        }
+        let neutrals = Self.neutrals(scheme: scheme)
+        opponent = neutrals.first { Self.standsApart($0, from: team, on: surface) } ?? neutrals[neutrals.count - 1]
     }
 }
 
