@@ -195,7 +195,7 @@ struct BrandThemeTests {
         #expect(Set(names).count == Self.paletteIDs.count)
     }
 
-    @Test("Info.plist's alternate icons are exactly the AppIcon-* sets in the asset catalog")
+    @Test("Info.plist's alternate icons are exactly the AppIcon-* and TeamIcon-* sets in the asset catalog")
     func infoPlistMatchesAppIconSets() throws {
         let plistURL = Self.appSources.appendingPathComponent("Info.plist")
         let data = try Data(contentsOf: plistURL)
@@ -206,6 +206,12 @@ struct BrandThemeTests {
             .filter { $0.hasPrefix("AppIcon-") && $0.hasSuffix(".appiconset") }
             .map { String($0.dropLast(".appiconset".count)) }
         #expect(Set(sets) == Set(BrandTheme.allCases.compactMap(\.appIconName)))
+        // The team icons, one set per look the app matches against.
+        let teamSets = try FileManager.default.contentsOfDirectory(atPath: assets.path)
+            .filter { $0.hasPrefix("TeamIcon-") && $0.hasSuffix(".appiconset") }
+            .map { String($0.dropLast(".appiconset".count)) }
+        #expect(Set(teamSets) == Set(TeamIcon.looks.map(\.iconName)))
+        let listed = Set(sets).union(teamSets)
         // The primary icon is still there, and still the primary.
         #expect(FileManager.default.fileExists(atPath: assets.appendingPathComponent("AppIcon.appiconset/Contents.json").path))
 
@@ -215,7 +221,7 @@ struct BrandThemeTests {
             #expect(primary["CFBundleIconName"] as? String == "AppIcon")
 
             let alternates = try #require(icons["CFBundleAlternateIcons"] as? [String: Any])
-            #expect(Set(alternates.keys) == Set(sets), "\(key)'s alternates differ from the asset catalog")
+            #expect(Set(alternates.keys) == listed, "\(key)'s alternates differ from the asset catalog")
             for (name, entry) in alternates {
                 let entry = try #require(entry as? [String: Any])
                 #expect(entry["CFBundleIconName"] as? String == name, "\(key).\(name) names another icon")
@@ -234,6 +240,125 @@ struct BrandThemeTests {
         for name in BrandTheme.allCases.compactMap(\.appIconName) {
             #expect(alternates[name] != nil, "The app doesn't list \(name)")
         }
+        for name in TeamIcon.looks.map(\.iconName) {
+            #expect(alternates[name] != nil, "The app doesn't list \(name)")
+        }
+    }
+
+    // MARK: Team icons
+
+    @Test("The project compiles every alternate icon the plist lists, and each team icon has its four sizes")
+    func projectCompilesTeamIcons() throws {
+        let project = Self.appSources
+            .deletingLastPathComponent()
+            .appendingPathComponent("myTeams.xcodeproj/project.pbxproj")
+        let text = try String(contentsOf: project, encoding: .utf8)
+        let settings = text.components(separatedBy: "\n")
+            .filter { $0.contains("ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES") }
+        #expect(settings.count == 2)
+        let wanted = Set(BrandTheme.allCases.compactMap(\.appIconName) + TeamIcon.looks.map(\.iconName))
+        for line in settings {
+            let names = line.components(separatedBy: "\"").dropFirst().first?.components(separatedBy: " ") ?? []
+            #expect(Set(names) == wanted)
+        }
+
+        let assets = Self.appSources.appendingPathComponent("Resources/Assets.xcassets")
+        for look in TeamIcon.looks {
+            let folder = assets.appendingPathComponent("\(look.iconName).appiconset")
+            for pixels in [120, 152, 167, 180] {
+                let image = try #require(UIImage(contentsOfFile: folder.appendingPathComponent("\(pixels).png").path), "No \(pixels) px image for \(look.iconName)")
+                #expect(image.size.width * image.scale == CGFloat(pixels))
+            }
+        }
+    }
+
+    @Test("The shipped looks are distinct colour pairs whose lanes stand out from their field")
+    func looksAreUsable() {
+        #expect(TeamIcon.looks.count == 128)
+        #expect(Set(TeamIcon.looks).count == TeamIcon.looks.count)
+        for look in TeamIcon.looks {
+            #expect(TeamIcon.oklab(look.field) != nil && TeamIcon.oklab(look.lanes) != nil, "\(look.iconName) isn't two colours")
+            #expect(look.field == look.field.uppercased() && look.lanes == look.lanes.uppercased())
+            #expect((TeamIcon.distance(look.field, look.lanes) ?? 0) >= TeamIcon.minimumLanesDistance, "\(look.iconName)'s lanes vanish")
+        }
+    }
+
+    @Test("A team's own colours ask for its field and lanes; lanes too close to the field become ink")
+    func wantedLook() {
+        #expect(TeamIcon.wanted(colorHex: "0051ba", alternateColorHex: "e8000d") == TeamIcon.Look(field: "0051BA", lanes: "E8000D"))
+        // No second colour, or one that isn't a colour: white lanes.
+        #expect(TeamIcon.wanted(colorHex: "E31837", alternateColorHex: "")?.lanes == TeamIcon.lightInk)
+        #expect(TeamIcon.wanted(colorHex: "E31837", alternateColorHex: "red")?.lanes == TeamIcon.lightInk)
+        // A second colour the field would swallow: white on a dark field,
+        // near-black on a pale one.
+        #expect(TeamIcon.wanted(colorHex: "000000", alternateColorHex: "0B1B3D")?.lanes == TeamIcon.lightInk)
+        #expect(TeamIcon.wanted(colorHex: "FFFFFF", alternateColorHex: "F2F2F5")?.lanes == TeamIcon.darkInk)
+        #expect(TeamIcon.wanted(colorHex: "FFFFFF", alternateColorHex: "")?.lanes == TeamIcon.darkInk)
+        // Not a colour: no look.
+        #expect(TeamIcon.wanted(colorHex: "", alternateColorHex: "FFFFFF") == nil)
+    }
+
+    @Test("The bundled teams get their exact colours; every team gets some icon")
+    func looksForTeams() throws {
+        let jayhawks = try #require(TeamCatalog.seeded(league: .mensCollegeBasketball, espnID: "2305"))
+        #expect(TeamIcon.look(for: jayhawks) == TeamIcon.Look(field: "0051BA", lanes: "E8000D"))
+        let chiefs = try #require(TeamCatalog.seeded(league: .nfl, espnID: "12"))
+        #expect(TeamIcon.look(for: chiefs) == TeamIcon.Look(field: "E31837", lanes: "FFB612"))
+        let royals = try #require(TeamCatalog.seeded(league: .mlb, espnID: "7"))
+        #expect(TeamIcon.look(for: royals) == TeamIcon.Look(field: "004687", lanes: "7AB2DD"))
+        let sporting = try #require(TeamCatalog.seeded(league: .mls, espnID: "186"))
+        #expect(TeamIcon.look(for: sporting) == TeamIcon.Look(field: "002A5C", lanes: "A7C6ED"))
+
+        // A team the feed gives no colour still has one.
+        let placeholder = try #require(TeamRef.placeholder(id: "basketball/mens-college-basketball:150"))
+        let look = try #require(TeamIcon.look(for: placeholder))
+        #expect(TeamIcon.looks.contains(look))
+
+        // The nearest look to a colour pair close to a shipped one is that one.
+        let nearChiefs = try #require(TeamIcon.wanted(colorHex: "E21A38", alternateColorHex: "FFB510"))
+        #expect(TeamIcon.nearest(to: nearChiefs) == TeamIcon.Look(field: "E31837", lanes: "FFB612"))
+        #expect(TeamIcon.nearest(to: nearChiefs, among: []) == nil)
+    }
+
+    @Test("Purple is refused: the theme, and any team icon on a purple field; blue, navy and pink are not purple")
+    func purpleIsRefused() {
+        #expect(BrandTheme.purple.isRefused)
+        #expect(BrandTheme.allCases.filter(\.isRefused) == [.purple])
+
+        // The purple theme, Kansas State, the Lakers, LSU, a lilac.
+        for hex in ["7A3FF2", "512888", "552583", "461D7C", "B38FCF"] {
+            #expect(TeamIcon.isPurple(hex), "\(hex) is a purple")
+        }
+        // The brand blue, cobalt, the Jayhawks' blue, navy, the Ravens'
+        // indigo, pink, red, black, white, and nothing at all.
+        for hex in ["0B5CE0", "2443F2", "0051BA", "002A5C", "241773", "DB3287", "E31837", "000000", "FFFFFF", ""] {
+            #expect(!TeamIcon.isPurple(hex), "\(hex) isn't a purple")
+        }
+        #expect(TeamIcon.isRefused(TeamIcon.Look(field: "552583", lanes: "FDB927")))
+        #expect(!TeamIcon.isRefused(TeamIcon.Look(field: "0051BA", lanes: "E8000D")))
+        // Gold lanes don't make a field purple, nor purple lanes a gold one.
+        #expect(!TeamIcon.isRefused(TeamIcon.Look(field: "FDB927", lanes: "552583")))
+        // Some shipped looks are refused; most are not.
+        let refused = TeamIcon.looks.filter(TeamIcon.isRefused)
+        #expect(!refused.isEmpty && refused.count < TeamIcon.looks.count / 8)
+    }
+
+    @MainActor
+    @Test("A team icon, when one is picked, is the icon wanted; else the theme's")
+    func wantedIcon() {
+        #expect(AppIconSwitcher.wantedIconName(theme: .classic, teamIconName: "") == nil)
+        #expect(AppIconSwitcher.wantedIconName(theme: .red, teamIconName: "") == "AppIcon-Red")
+        #expect(AppIconSwitcher.wantedIconName(theme: .red, teamIconName: "TeamIcon-0051BA-E8000D") == "TeamIcon-0051BA-E8000D")
+        #expect(TeamIcon.Look(field: "0051BA", lanes: "E8000D").iconName == "TeamIcon-0051BA-E8000D")
+    }
+
+    @MainActor
+    @Test("Only an image decodes as the magic word's clip")
+    func clipDecoding() {
+        #expect(AnimatedGIF.image(from: Data()) == nil)
+        #expect(AnimatedGIF.image(from: Data("not a gif".utf8)) == nil)
+        #expect(MagicWordView.sources.count == 2)
+        #expect(MagicWordView.sources.allSatisfy { $0.scheme == "https" })
     }
 
     // MARK: Onboarding
