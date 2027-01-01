@@ -50,7 +50,7 @@ struct NewsDetailView: View {
                 SheetCloseButton()
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .accessibilityIdentifier("newsDetail.close")
-                    .padding(Theme.Spacing.m)
+                    .padding(Theme.Layout.cardPadding)
             }
             // A short message: the medium detent fits it, and large
             // gives accessibility text sizes room (X-9).

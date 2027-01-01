@@ -43,19 +43,35 @@ struct TeamPagesTests {
         #expect(pages.scrollOffset(for: TeamRef.chiefs.id) == 80)
     }
 
-    @Test("An unfollowed team's model and offset are dropped")
+    @Test("A hero's height is kept per team, for the page's next visit")
+    @MainActor
+    func heroHeights() {
+        let pages = TeamPages()
+        #expect(pages.heroHeight(for: TeamRef.jayhawks.id) == 0)
+
+        pages.setHeroHeight(248, for: TeamRef.jayhawks.id)
+        pages.setHeroHeight(212, for: TeamRef.chiefs.id)
+        #expect(pages.heroHeight(for: TeamRef.jayhawks.id) == 248)
+        #expect(pages.heroHeight(for: TeamRef.chiefs.id) == 212)
+    }
+
+    @Test("An unfollowed team's model, offset and hero height are dropped")
     @MainActor
     func retainFavorites() {
         let pages = TeamPages()
         let jayhawks = pages.model(for: .jayhawks, loadRoster: loadRoster)
         let chiefs = pages.model(for: .chiefs, loadRoster: loadRoster)
         pages.setScrollOffset(420, for: TeamRef.jayhawks.id)
+        pages.setHeroHeight(248, for: TeamRef.jayhawks.id)
+        pages.setHeroHeight(212, for: TeamRef.chiefs.id)
 
         pages.retain([TeamRef.chiefs.id])
 
         #expect(pages.model(for: .chiefs, loadRoster: loadRoster) === chiefs)
         #expect(pages.model(for: .jayhawks, loadRoster: loadRoster) !== jayhawks)
         #expect(pages.scrollOffset(for: TeamRef.jayhawks.id) == 0)
+        #expect(pages.heroHeight(for: TeamRef.jayhawks.id) == 0)
+        #expect(pages.heroHeight(for: TeamRef.chiefs.id) == 212)
     }
 }
 
@@ -65,16 +81,19 @@ struct TeamPagesTests {
 struct TeamPageLayoutTests {
     @Test("A roster row shows four and a half cards on an iPhone, more on an iPad (T3)")
     func rosterPeek() {
-        let spacing: CGFloat = 12
-        let minimum: CGFloat = 64
+        // The rail's gap and a card's least width: its 64 pt headshot.
+        let spacing: CGFloat = Theme.Layout.groupGap
+        let minimum: CGFloat = Theme.Layout.Headshot.card
         func visibleCards(_ width: CGFloat) -> CGFloat {
             let card = RosterPeek.cardWidth(visibleWidth: width, spacing: spacing, minimum: minimum)
             #expect(card >= minimum)
             return width / (card + spacing)
         }
-        // An iPhone's card, less its leading margin: 4 whole cards and half.
-        let phone = RosterPeek.cardWidth(visibleWidth: 342, spacing: spacing, minimum: minimum)
-        #expect(abs(4 * (phone + spacing) + phone / 2 - 342) < 0.001)
+        // An iPhone's card (370 pt inside 16 pt margins), less its leading
+        // padding: 4 whole cards and half. The same on a 390 pt phone.
+        let phone = RosterPeek.cardWidth(visibleWidth: 354, spacing: spacing, minimum: minimum)
+        #expect(abs(4 * (phone + spacing) + phone / 2 - 354) < 0.001)
+        #expect(visibleCards(354) > 4 && visibleCards(354) < 5)
         #expect(visibleCards(342) > 4 && visibleCards(342) < 5)
         // A wider column fits more whole cards, still with half of the next.
         let pad = RosterPeek.cardWidth(visibleWidth: 1000, spacing: spacing, minimum: minimum)
@@ -107,6 +126,22 @@ struct TeamPageLayoutTests {
         // Nothing tagged: the feed's order.
         #expect(TeamPageNews.ordered(feed, teamID: "99").map(\.title) == feed.map(\.title))
         #expect(TeamPageNews.shownCount == 4)
+    }
+
+    @Test("A story's source line: its outlet, then its age; the age alone with no outlet named")
+    func byline() {
+        let named = TeamPageNews.byline(for: story("preview", teams: []))
+        #expect(named.hasPrefix("ESPN · "))
+        #expect(named.count > "ESPN · ".count)
+
+        let unnamed = News(
+            author: nil, title: "wire", articleDescription: nil,
+            url: URL(string: "https://www.espn.com/wire")!, urlToImage: nil,
+            publishedAt: Date(timeIntervalSince1970: 1_790_000_000), content: nil, source: " "
+        )
+        let age = TeamPageNews.byline(for: unnamed)
+        #expect(!age.isEmpty)
+        #expect(!age.contains("·"))
     }
 }
 

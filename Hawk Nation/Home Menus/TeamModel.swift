@@ -737,8 +737,8 @@ struct UpdatedCaption: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             Text(updatedAgoText(since: updatedAt, now: context.date))
-                .font(Theme.Typography.caption)
-                .foregroundStyle(.secondary)
+                .font(Theme.Typography.metadata)
+                .foregroundStyle(Theme.Palette.metadata)
         }
     }
 }

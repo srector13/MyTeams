@@ -446,4 +446,150 @@ struct GameCardContentTests {
         #expect(neutralCard.side == "Neutral")
         #expect(neutralCard.details.first == GameCardContent.Detail(kind: .competition, text: "Week 3"))
     }
+
+    // MARK: Phase and colour
+
+    @Test("A game to come or under way is in the team's colour; one that is over, or off, is neutral")
+    func teamColourByPhase() {
+        #expect(content(game()).phase.isInTeamColor)
+        let underWay = content(
+            game(start: now.addingTimeInterval(-3_600)),
+            liveScore: LiveGameScore(score: 7, opponentScore: 3)
+        )
+        #expect(underWay.phase == .live)
+        #expect(underWay.phase.isInTeamColor)
+        #expect(!content(game(score: "24", opponentScore: "10", win: true, completed: true)).phase.isInTeamColor)
+        #expect(!content(game(cancelled: true)).phase.isInTeamColor)
+        #expect(!content(game(postponed: true)).phase.isInTeamColor)
+    }
+
+    @Test("A result's letter stands apart from its score, so the card can colour it alone")
+    func outcomeLetter() {
+        let yesterday = now.addingTimeInterval(-86_400)
+        let win = content(game(score: "24", opponentScore: "10", start: yesterday, win: true, completed: true))
+        #expect(win.outcomeLetter == "W")
+        #expect(win.finalScore == "24–10")
+        #expect(win.resultLine == "W 24–10")
+
+        let loss = content(game(score: "0", opponentScore: "4", start: yesterday, completed: true))
+        #expect(loss.outcomeLetter == "L")
+        #expect(loss.resultLine == "L 0–4")
+
+        let level = content(game(score: "20", opponentScore: "20", start: yesterday, completed: true))
+        let letter = String(LeagueID.nfl.descriptor.drawLabel.prefix(1)).uppercased()
+        #expect(level.outcomeLetter == letter)
+        #expect(level.resultLine == "\(letter) 20–20")
+
+        #expect(content(game()).outcomeLetter == nil)
+    }
+
+    // MARK: Full schedule rows
+
+    private func agenda(_ game: Game, league: LeagueID = .nfl, liveScore: LiveGameScore? = nil) -> ScheduleAgendaContent {
+        ScheduleAgendaContent(
+            game: game, teamName: "Chiefs", league: league,
+            liveScore: liveScore, now: now, calendar: calendar
+        )
+    }
+
+    @Test("A game to come: the month over the day, away first, the followed team picked out, the time over the weekday and channel")
+    func agendaUpcoming() {
+        // Wednesday, Oct 7: three days on, away.
+        let row = agenda(game(home: false))
+        #expect(row.dayLabel == "Oct")
+        #expect(row.dayNumber == "7")
+        #expect(!row.isToday)
+        #expect(!row.teamIsHome)
+        #expect(row.away == MatchupLine(name: "Chiefs", isEmphasized: true))
+        #expect(row.home == MatchupLine(name: "Raiders"))
+        #expect(row.status == time(now.addingTimeInterval(3 * 86_400)))
+        #expect(row.statusDetail == "Wed · ESPN")
+        #expect(row.outcome == nil)
+        #expect(!row.isLive)
+
+        // At home the followed team is the second line.
+        let home = agenda(game())
+        #expect(home.teamIsHome)
+        #expect(home.away == MatchupLine(name: "Raiders"))
+        #expect(home.home == MatchupLine(name: "Chiefs", isEmphasized: true))
+    }
+
+    @Test("Today's game says so, and leaves the weekday out")
+    func agendaToday() {
+        let row = agenda(game(start: now.addingTimeInterval(3 * 3_600), channel: "TBD"))
+        #expect(row.dayLabel == "Today")
+        #expect(row.dayNumber == "4")
+        #expect(row.isToday)
+        #expect(row.statusDetail == nil)
+
+        #expect(agenda(game(start: now.addingTimeInterval(3 * 3_600))).statusDetail == "ESPN")
+    }
+
+    @Test("A result: each side's score on its line, the winner picked out, and what the game was part of")
+    func agendaFinal() {
+        let yesterday = now.addingTimeInterval(-86_400)
+        let won = agenda(game(
+            score: "24", opponentScore: "10", start: yesterday,
+            win: true, completed: true, weekText: "Week 4"
+        ))
+        #expect(won.dayLabel == "Oct")
+        #expect(won.dayNumber == "3")
+        #expect(won.away == MatchupLine(name: "Raiders", score: "10"))
+        #expect(won.home == MatchupLine(name: "Chiefs", score: "24", isEmphasized: true))
+        #expect(won.status == "Final")
+        #expect(won.statusDetail == "Week 4")
+        #expect(won.outcome == .win)
+        #expect(!won.isLive)
+
+        let lost = agenda(game(score: "3", opponentScore: "17", start: yesterday, home: false, completed: true))
+        #expect(lost.away == MatchupLine(name: "Chiefs", score: "3"))
+        #expect(lost.home == MatchupLine(name: "Raiders", score: "17", isEmphasized: true))
+        #expect(lost.outcome == .loss)
+        #expect(lost.statusDetail == nil)
+
+        // Level: neither side is the beaten one.
+        let level = agenda(game(score: "20", opponentScore: "20", start: yesterday, completed: true))
+        #expect(level.outcome == .draw)
+        #expect(level.away.isEmphasized)
+        #expect(level.home.isEmphasized)
+    }
+
+    @Test("Under way: the score so far, the side ahead picked out, and the period beneath")
+    func agendaLive() {
+        let underWay = game(start: now.addingTimeInterval(-3_600), clock: "14:14", period: "2")
+        let live = agenda(underWay, liveScore: LiveGameScore(score: 7, opponentScore: 10))
+        #expect(live.isLive)
+        #expect(live.status == "Live")
+        #expect(live.away == MatchupLine(name: "Raiders", score: "10", isEmphasized: true))
+        #expect(live.home == MatchupLine(name: "Chiefs", score: "7"))
+        #expect(live.statusDetail == GameCardContent.liveStage(of: underWay, league: LeagueID.nfl.descriptor))
+        #expect(live.outcome == nil)
+
+        // Past its start with no score polled yet: live, with no figures.
+        let unscored = agenda(underWay)
+        #expect(unscored.isLive)
+        #expect(unscored.home == MatchupLine(name: "Chiefs", isEmphasized: true))
+        #expect(unscored.away == MatchupLine(name: "Raiders"))
+    }
+
+    @Test("A game called off says so, with no score and nothing beneath")
+    func agendaOff() {
+        #expect(agenda(game(cancelled: true)).status == "Cancelled")
+        let postponed = agenda(game(postponed: true))
+        #expect(postponed.status == "Postponed")
+        #expect(postponed.statusDetail == nil)
+        #expect(postponed.home.score == nil)
+        #expect(postponed.outcome == nil)
+    }
+
+    @Test("A game the feed gave no date keeps its row, and an opponent it didn't name is TBD")
+    func agendaSparse() {
+        let row = agenda(game(opponent: "", date: ""))
+        #expect(row.dayLabel == "TBD")
+        #expect(row.dayNumber == "–")
+        #expect(!row.isToday)
+        #expect(row.status == "TBD")
+        #expect(row.statusDetail == "ESPN")
+        #expect(row.away.name == "TBD")
+    }
 }

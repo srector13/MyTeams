@@ -32,12 +32,12 @@ struct PlayerCard<Player: RosterPlayer>: View {
 
     /// The headshot, which scales with the caption under or beside it
     /// (B-3).
-    @ScaledMetric(relativeTo: .caption) private var headshotSize: CGFloat = 60
+    @ScaledMetric(relativeTo: .footnote) private var headshotSize: CGFloat = Theme.Layout.Headshot.card
 
     /// The caption's width in the carousel when it doesn't set one: a
     /// little wider than the headshot, so a long name wraps rather than
     /// widening the card (B-17).
-    @ScaledMetric(relativeTo: .caption2) private var captionWidth: CGFloat = 80
+    @ScaledMetric(relativeTo: .footnote) private var captionWidth: CGFloat = 80
 
     /// The headshot's side: its scaled size, never wider than the card.
     private var photoSize: CGFloat {
@@ -49,8 +49,8 @@ struct PlayerCard<Player: RosterPlayer>: View {
         // At accessibility text sizes the roster is a vertical list, so the
         // detail sits beside the headshot rather than under it.
         let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(HStackLayout(spacing: Theme.Spacing.m))
-            : AnyLayout(VStackLayout(spacing: 5))
+            ? AnyLayout(HStackLayout(spacing: Theme.Grid.x1))
+            : AnyLayout(VStackLayout(spacing: Theme.Grid.half))
 
         layout {
             AthleteHeadshot(player, league: league, team: team) {
@@ -79,9 +79,10 @@ struct PlayerCard<Player: RosterPlayer>: View {
     /// beside the headshot. A name, so label ink rather than grey.
     @ViewBuilder
     private func caption(_ text: String) -> some View {
+        // Footnote, not smaller: the name is what the reader came for.
         let label = Text(text.isEmpty ? "N/A" : text)
-            .font(.caption2)
-            .foregroundStyle(.primary)
+            .font(Theme.Typography.metadata)
+            .foregroundStyle(Color.primary)
 
         if dynamicTypeSize.isAccessibilitySize {
             label
@@ -97,15 +98,19 @@ struct PlayerCard<Player: RosterPlayer>: View {
 /// The placeholder card shown in a roster carousel before it has loaded.
 struct LoadingPlayerView: View {
     /// The headshot it stands in for, scaled the same way.
-    @ScaledMetric(relativeTo: .caption) private var headshotSize: CGFloat = 60
+    @ScaledMetric(relativeTo: .footnote) private var headshotSize: CGFloat = Theme.Layout.Headshot.card
+
+    /// The two lines a card keeps for its caption.
+    @ScaledMetric(relativeTo: .footnote) private var captionHeight: CGFloat = 36
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: Theme.Grid.half) {
             LoadingViewCircle()
                 .frame(width: headshotSize, height: headshotSize)
 
             LoadingView()
-                .frame(width: 70, height: 10)
+                .frame(width: headshotSize, height: 12)
+                .frame(height: captionHeight, alignment: .top)
         }
     }
 }

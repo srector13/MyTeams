@@ -361,67 +361,72 @@ final class myTeamsUITests: XCTestCase {
         tab.identifier.isEmpty ? app.tabBars.buttons[tab.label] : app.buttons[tab.identifier]
     }
 
-    /// The team page's crest and name are pinned in the navigation bar
-    /// (t_5478d64e): visible at rest with no pull needed, still there with
-    /// the page scrolled down and pulled past the top, and always inside the
-    /// bar, so never drawn over the cards scrolling beneath it.
+    /// The team's name opens the page in its hero, under the navigation
+    /// bar, and hands off to the bar once the hero has scrolled beneath
+    /// it: one header at a time, in the hero at rest and inside the bar
+    /// with the page scrolled down, and back in the hero at the top.
     @MainActor
-    func testTeamPageHeaderPinnedInBar() throws {
-        let app = launch()
-        openFirstTeam(app)
-
-        let header = app.descendants(matching: .any)["teamPage.header"]
-        XCTAssertTrue(header.waitForExistence(timeout: 10))
-        let bar = app.navigationBars.firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 5))
-
-        func assertPinned(_ moment: String) {
-            XCTAssertTrue(header.exists && header.isHittable, "Header not visible \(moment).")
-            XCTAssertFalse(header.frame.isEmpty, "Header not laid out \(moment).")
-            XCTAssertGreaterThanOrEqual(header.frame.minY, bar.frame.minY - 1, "Header above the bar \(moment).")
-            XCTAssertLessThanOrEqual(header.frame.maxY, bar.frame.maxY + 1, "Header below the bar, over the cards, \(moment).")
-        }
-
-        assertPinned("at rest")
-        let resting = header.frame
-
-        // The cards are at least a screen tall, so the page always scrolls
-        // well past the summary, down towards the news.
-        app.swipeUp()
-        app.swipeUp()
-        assertPinned("scrolled down")
-        XCTAssertEqual(header.frame.minY, resting.minY, accuracy: 1, "Header moved with the scroll.")
-        // The record and next game scroll with the page, under the bar.
-        let summary = app.descendants(matching: .any)["teamPage.summary"]
-        XCTAssertFalse(summary.exists && summary.isHittable)
-
-        // Back to the top and pulled past it: the header doesn't ride the
-        // overscroll.
-        for _ in 0..<4 {
-            app.swipeDown()
-        }
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
-        assertPinned("after pulling past the top")
-        XCTAssertEqual(header.frame.minY, resting.minY, accuracy: 1, "Header moved with the overscroll.")
-    }
-
-    /// The myTeams mark sits small in the leading slot of the team page's
-    /// bar (t_829bb3cc), alongside the pinned crest and name.
-    @MainActor
-    func testBrandLogoInTeamPageBar() throws {
+    func testTeamPageHeaderHandsOffToBar() throws {
         let app = launch()
         openFirstTeam(app)
 
         let header = app.descendants(matching: .any)["teamPage.header"].firstMatch
         XCTAssertTrue(header.waitForExistence(timeout: 10))
-        let logo = app.descendants(matching: .any)["home.brandLogo"].firstMatch
-        XCTAssertTrue(logo.waitForExistence(timeout: 5))
         let bar = app.navigationBars.firstMatch
-        XCTAssertGreaterThanOrEqual(logo.frame.minY, bar.frame.minY - 1, "Logo above the bar.")
-        XCTAssertLessThanOrEqual(logo.frame.maxY, bar.frame.maxY + 1, "Logo below the bar.")
-        XCTAssertLessThan(logo.frame.maxX, header.frame.minX, "Logo overlaps the crest and name.")
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+
+        func assertInHero(_ moment: String) {
+            XCTAssertTrue(header.waitForExistence(timeout: 5), "No header \(moment).")
+            XCTAssertTrue(header.isHittable, "Header not visible \(moment).")
+            XCTAssertFalse(header.frame.isEmpty, "Header not laid out \(moment).")
+            XCTAssertGreaterThanOrEqual(header.frame.minY, bar.frame.maxY - 1, "Header in the bar \(moment): the hero holds it.")
+        }
+
+        assertInHero("at rest")
+        let name = header.label
+        XCTAssertFalse(name.isEmpty, "The hero's header has no name.")
+
+        // The page is at least a screen tall, so it always scrolls well
+        // past the hero, down towards the news.
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(header.waitForExistence(timeout: 5), "No header with the page scrolled down.")
+        XCTAssertTrue(header.isHittable, "Header not visible with the page scrolled down.")
+        XCTAssertGreaterThanOrEqual(header.frame.minY, bar.frame.minY - 1, "Header above the bar, scrolled down.")
+        XCTAssertLessThanOrEqual(header.frame.maxY, bar.frame.maxY + 1, "Header below the bar, over the page, scrolled down.")
+        XCTAssertEqual(header.label, name, "The bar's title names another team.")
+        // The record and the next game scroll away with the hero.
+        let summary = app.descendants(matching: .any)["teamPage.summary"].firstMatch
+        XCTAssertFalse(summary.exists && summary.isHittable)
+
+        // Back to the top: the hero has its name again.
+        for _ in 0..<4 {
+            app.swipeDown()
+        }
+        assertInHero("back at the top")
+        XCTAssertEqual(header.label, name)
+    }
+
+    /// At rest a team page's bar holds only its buttons: no title, which
+    /// the hero under it carries, and no brand mark; on a favorite's own
+    /// page the gear alone.
+    @MainActor
+    func testTeamPageBarHoldsOnlyItsButtonsAtRest() throws {
+        let app = launch()
+        openFirstTeam(app)
+
+        let header = app.descendants(matching: .any)["teamPage.header"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 10))
+        let bar = app.navigationBars.firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+
+        let gear = app.buttons["home.settings"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 5), "No Settings in the team page's bar.")
+        XCTAssertGreaterThanOrEqual(gear.frame.midY, bar.frame.minY, "Settings above the bar.")
+        XCTAssertLessThanOrEqual(gear.frame.midY, bar.frame.maxY, "Settings below the bar.")
+        XCTAssertGreaterThanOrEqual(header.frame.minY, bar.frame.maxY - 1, "The team's name is in the bar at rest.")
+        XCTAssertFalse(app.descendants(matching: .any)["home.brandLogo"].exists, "The brand mark is still in the team page's bar.")
+        XCTAssertFalse(app.buttons["teamPage.follow"].exists, "A favorite's own page offers to follow it.")
     }
 
     /// The schedule cards (UI-3) speak a whole game, never a placeholder
@@ -544,7 +549,7 @@ final class myTeamsUITests: XCTestCase {
         app.navigationBars.containing(.button, identifier: "teamPage.follow")
             .firstMatch.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(follow.waitForNonExistence(timeout: 5), "Still on BYU's page.")
-        XCTAssertTrue(app.descendants(matching: .any)["home.brandLogo"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["teamPage.header"].firstMatch.waitForExistence(timeout: 5))
     }
 
     /// Whether `element`'s label changes from `label` within `timeout`.
@@ -555,7 +560,7 @@ final class myTeamsUITests: XCTestCase {
     }
 
     /// Past onboarding, on Kansas's page, opens the league's leaderboards
-    /// from the leaders card's button.
+    /// from the leaders section's link.
     @MainActor
     private func openKansasLeagueLeaders(_ app: XCUIApplication) {
         let done = app.buttons["teamBrowser.done"]
@@ -575,7 +580,7 @@ final class myTeamsUITests: XCTestCase {
             kansas.tap()
         }
 
-        // Down the page to the leaders card, which may not be laid out
+        // Down the page to the leaders section, which may not be laid out
         // until it's near the screen.
         XCTAssertTrue(app.descendants(matching: .any)["teamPage.header"].firstMatch.waitForExistence(timeout: 10))
         let league = app.buttons["leaders.league"].firstMatch
