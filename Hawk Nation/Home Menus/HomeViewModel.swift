@@ -35,8 +35,8 @@ struct HomeHeadline: Identifiable, Hashable, Sendable {
     var id: String { article.id }
 }
 
-/// The game Home's hero leads with (`HomeHero`): a favorite's game under
-/// way, else the soonest still to come, else one just played.
+/// The game a page of Home's hero leads with (`HomeHeroEntry`): the
+/// favorite's game under way, its next one, or one just played.
 struct HomeFeaturedGame: Identifiable, Hashable, Sendable {
     enum Phase: Hashable, Sendable {
         case live
@@ -59,14 +59,61 @@ struct HomeFeaturedGame: Identifiable, Hashable, Sendable {
     var favoriteIsHome: Bool { live?.favoriteIsHome ?? entry.game.gameHome }
 }
 
-/// One day of This Week's strip (`HomeFeed.week`): its games, in start
-/// order, none on a quiet day.
-struct HomeWeekDay: Identifiable, Equatable, Sendable {
-    /// The day's start.
-    let date: Date
-    let games: [HomeGame]
+/// One favorite's page of Home's hero, and its chip in the rail under it
+/// (`HomeFeed.heroEntries`): the game the page leads with, if the team has
+/// one worth leading with, and its record and place for a page without.
+struct HomeHeroEntry: Identifiable, Equatable, Sendable {
+    /// What the page leads with, most pressing first: the order of the
+    /// hero's pages, its chips and My Teams' tiles.
+    enum Kind: Int, Comparable, Sendable {
+        case live
+        case upcoming
+        case final
+        /// No game to lead with: a season over, yet to start, or between
+        /// games.
+        case idle
 
-    var id: Date { date }
+        static func < (lhs: Kind, rhs: Kind) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
+    }
+
+    let team: TeamRef
+    let featured: HomeFeaturedGame?
+    /// The team's record, standing and season state, as its tile in My
+    /// Teams has them.
+    let summary: HomeTeamSummary
+
+    var id: TeamRef.ID { team.id }
+
+    var kind: Kind {
+        guard let featured else { return .idle }
+        switch featured.phase {
+        case .live: return .live
+        case .upcoming: return .upcoming
+        case .final: return .final
+        }
+    }
+}
+
+/// A hero chip's two short lines (`HomeFeed.chipText`): "Tomorrow" over
+/// "12:20 AM", "L 1–2" over "Final", "69-93" over "Season over".
+struct HomeHeroChipText: Equatable, Sendable {
+    let title: String
+    let subtitle: String?
+    /// What VoiceOver says of the chip: the team, then its state in words.
+    let spoken: String
+}
+
+/// One figure of the hero's countdown over its unit (`HomeFeed.countdown`).
+struct HomeCountdownUnit: Hashable, Sendable {
+    let value: Int
+    /// Under the figure: "hrs".
+    let short: String
+    /// For VoiceOver: "hours".
+    let spoken: String
+    /// In the collapsed bar: "h".
+    let letter: String
 }
 
 /// What a favorite's card in My Teams says (`HomeFeed.teamSummary`): the
@@ -117,8 +164,8 @@ struct HomeTeamSummary: Identifiable, Equatable, Sendable {
 
     /// The foot's text for "nothing scheduled": a team with no record yet
     /// has its season's state in the header, so the foot says what's next
-    /// instead of repeating it (H2).
-    static let nothingScheduledText = "No games on the schedule yet"
+    /// instead of repeating it (H2). Short enough for a tile's one line.
+    static let nothingScheduledText = "No games yet"
 
     /// What the header shows in the record's place before there is one:
     /// "Preseason" or "Season over", the state the foot would otherwise
@@ -142,6 +189,21 @@ struct HomeTeamSummary: Identifiable, Equatable, Sendable {
         case .preseason, .seasonOver: return Self.nothingScheduledText
         case .loading, .live, .next, .last: return status.text
         }
+    }
+
+    /// A tile's line under its figure: the team's poll rank, for a college
+    /// team, and its place in its table — "No. 17 · 3rd in Big 12", "1st
+    /// in AFC"; `nil` with neither. A poll standing already says the rank.
+    var standingLine: String? {
+        var parts: [String] = []
+        let standingIsRank = header.standing?.hasPrefix("No. ") ?? false
+        if let pollRank, pollRank > 0, !standingIsRank {
+            parts.append("No. \(pollRank)")
+        }
+        if let standing = header.standing {
+            parts.append(standing)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -434,96 +496,460 @@ extension HomeFeed {
 
     // MARK: This Week
 
-    /// How many days back This Week's strip reaches: last weekend's results
-    /// from midweek, without a fortnight of strip to scroll.
-    static let weekDaysBack = 3
+    /// How many days after today This Week reaches.
+    static let agendaDaysAhead = 7
 
-    /// How many days ahead the strip reaches, as Upcoming did.
-    static let weekDaysAhead = 7
-
-    /// The strip's days, `weekDaysBack` before `now`'s day to
-    /// `weekDaysAhead` after it, each with the favorites' games that day in
-    /// start order: played, under way and still to come alike. A day
-    /// without games is in the strip too, empty. Games without a date are
-    /// left out.
-    static func week(_ games: [HomeGame], now: Date, calendar: Calendar = .autoupdatingCurrent) -> [HomeWeekDay] {
+    /// This Week's rows: the favorites' games from the start of `now`'s day
+    /// through `agendaDaysAhead` days on, soonest first — today's played
+    /// and under way among those to come. Games without a date are left
+    /// out.
+    static func agenda(_ games: [HomeGame], now: Date, calendar: Calendar = .autoupdatingCurrent) -> [HomeGame] {
         let today = calendar.startOfDay(for: now)
-        var byDay: [Date: [HomeGame]] = [:]
-        for entry in games where !entry.game.date.isEmpty {
-            byDay[calendar.startOfDay(for: entry.game.dateAsDate), default: []].append(entry)
-        }
-        return (-weekDaysBack...weekDaysAhead).compactMap { offset -> HomeWeekDay? in
-            guard let date = calendar.date(byAdding: .day, value: offset, to: today) else { return nil }
-            let day = calendar.startOfDay(for: date)
-            let games = (byDay[day] ?? []).sorted { $0.game.dateAsDate < $1.game.dateAsDate }
-            return HomeWeekDay(date: day, games: games)
-        }
-    }
-
-    /// The day the strip opens on: today if it has games, else the next
-    /// day that does, else the latest past day that does, else today.
-    static func defaultDay(in week: [HomeWeekDay], now: Date, calendar: Calendar = .autoupdatingCurrent) -> Date {
-        let today = calendar.startOfDay(for: now)
-        if week.contains(where: { $0.date == today && !$0.games.isEmpty }) {
-            return today
-        }
-        if let next = week.first(where: { $0.date > today && !$0.games.isEmpty }) {
-            return next.date
-        }
-        if let last = week.last(where: { $0.date < today && !$0.games.isEmpty }) {
-            return last.date
-        }
-        return today
-    }
-
-    /// `"2026-09-27"`: a day's key in `calendar`, for its button's
-    /// accessibility identifier (`home.week.day.<key>`).
-    static func dayKey(_ date: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        func padded(_ value: Int?, _ width: Int) -> String {
-            let digits = String(value ?? 0)
-            return String(repeating: "0", count: max(0, width - digits.count)) + digits
-        }
-        return "\(padded(parts.year, 4))-\(padded(parts.month, 2))-\(padded(parts.day, 2))"
+        guard let end = calendar.date(byAdding: .day, value: agendaDaysAhead + 1, to: today) else { return [] }
+        return games
+            .filter { entry in
+                !entry.game.date.isEmpty && entry.game.dateAsDate >= today && entry.game.dateAsDate < end
+            }
+            .sorted { first, second in
+                let a = first.game.dateAsDate
+                let b = second.game.dateAsDate
+                // A tie in start keeps one order from refresh to refresh.
+                return a == b ? first.id < second.id : a < b
+            }
     }
 
     // MARK: Hero
 
-    /// How long after it was played a result can still lead Home's hero.
+    /// How long after it was played a result can still lead a team's page
+    /// of the hero.
     static let featuredResultWindow: TimeInterval = 24 * 60 * 60
 
-    /// The game Home's hero features: the first favorite's game under way
-    /// that its schedule lists, else the soonest game still to come across
-    /// the favorites, else the latest result in the last
-    /// `featuredResultWindow`; `nil` with none of those.
-    static func featured(live: [HomeLiveGame], games: [HomeGame], now: Date) -> HomeFeaturedGame? {
+    /// The board's reading of `team`'s game under way, if it has one.
+    /// `live` lists a game two favorites share once, under the first of
+    /// them (`liveGames`); the other reads it from its own side here.
+    static func liveGame(for team: TeamRef, season: [Game], in live: [HomeLiveGame]) -> HomeLiveGame? {
+        if let own = live.first(where: { $0.team.id == team.id }) {
+            return own
+        }
         for game in live {
-            if let scheduled = game.game {
-                return HomeFeaturedGame(entry: HomeGame(team: game.team, game: scheduled), phase: .live, live: game)
+            if let scheduled = season.first(where: { !$0.gameID.isEmpty && $0.gameID == game.id }) {
+                return HomeLiveGame(
+                    team: team,
+                    info: game.info,
+                    state: game.state,
+                    favoriteIsHome: !game.favoriteIsHome,
+                    game: scheduled
+                )
             }
         }
+        return nil
+    }
 
-        let next = games
-            .filter { entry in
-                let game = entry.game
-                return !game.completed && !game.cancelled && !game.postponed
-                    && !game.date.isEmpty && game.dateAsDate >= now
-            }
-            .min { $0.game.dateAsDate < $1.game.dateAsDate }
-        if let next {
-            return HomeFeaturedGame(entry: next, phase: .upcoming, live: nil)
+    /// The game `team`'s page of the hero leads with: its game under way
+    /// that its schedule lists; else its next game or its latest result in
+    /// the last `featuredResultWindow`, whichever is nearer in time, so a
+    /// result leads the night it's played and gives way as the next game
+    /// approaches; `nil` with none of those.
+    static func heroGame(for team: TeamRef, season: [Game], live: HomeLiveGame?, now: Date) -> HomeFeaturedGame? {
+        if let live, let scheduled = live.game {
+            return HomeFeaturedGame(entry: HomeGame(team: team, game: scheduled), phase: .live, live: live)
         }
 
-        let earliest = now.addingTimeInterval(-featuredResultWindow)
-        let last = games
-            .filter { entry in
-                let game = entry.game
-                return game.completed && !game.cancelled && !game.postponed
-                    && !game.date.isEmpty
-                    && game.dateAsDate >= earliest && game.dateAsDate <= now
+        let playable = season.filter { !$0.cancelled && !$0.postponed && !$0.date.isEmpty }
+        let next = playable
+            .filter { !$0.completed && $0.dateAsDate >= now }
+            .min { $0.dateAsDate < $1.dateAsDate }
+        let last = playable
+            .filter { game in
+                game.completed && game.dateAsDate <= now
+                    && now.timeIntervalSince(game.dateAsDate) <= featuredResultWindow
             }
-            .max { $0.game.dateAsDate < $1.game.dateAsDate }
-        return last.map { HomeFeaturedGame(entry: $0, phase: .final, live: nil) }
+            .max { $0.dateAsDate < $1.dateAsDate }
+
+        if let last {
+            let sinceLast = now.timeIntervalSince(last.dateAsDate)
+            if let next, next.dateAsDate.timeIntervalSince(now) < sinceLast {
+                return HomeFeaturedGame(entry: HomeGame(team: team, game: next), phase: .upcoming, live: nil)
+            }
+            return HomeFeaturedGame(entry: HomeGame(team: team, game: last), phase: .final, live: nil)
+        }
+        return next.map { HomeFeaturedGame(entry: HomeGame(team: team, game: $0), phase: .upcoming, live: nil) }
+    }
+
+    /// The hero's pages, one per favorite, in the order of `relevanceOrder`.
+    ///
+    /// - Parameters:
+    ///   - summaries: each favorite's summary, in favorites order.
+    ///   - seasons: each favorite's season by `TeamRef.ID`, where loaded.
+    ///   - live: the favorites' games under way (`liveGames`).
+    static func heroEntries(
+        summaries: [HomeTeamSummary],
+        seasons: [TeamRef.ID: [Game]],
+        live: [HomeLiveGame],
+        now: Date
+    ) -> [HomeHeroEntry] {
+        let entries = summaries.map { summary -> HomeHeroEntry in
+            let team = summary.team
+            let season = seasons[team.id] ?? []
+            return HomeHeroEntry(
+                team: team,
+                featured: heroGame(
+                    for: team,
+                    season: season,
+                    live: liveGame(for: team, season: season, in: live),
+                    now: now
+                ),
+                summary: summary
+            )
+        }
+        return relevanceOrder(entries)
+    }
+
+    /// `entries` with the team the reader most likely came for first: those
+    /// with a game under way, then those with a game to come, soonest
+    /// first, then those just played, latest first, then the rest. Ties
+    /// keep the order given, which is the favorites' own.
+    static func relevanceOrder(_ entries: [HomeHeroEntry]) -> [HomeHeroEntry] {
+        entries.enumerated()
+            .sorted { first, second in
+                let a = first.element
+                let b = second.element
+                if a.kind != b.kind { return a.kind < b.kind }
+                if let aStart = a.featured?.game.dateAsDate,
+                   let bStart = b.featured?.game.dateAsDate,
+                   aStart != bStart {
+                    switch a.kind {
+                    case .upcoming: return aStart < bStart
+                    case .final: return aStart > bStart
+                    case .live, .idle: break
+                    }
+                }
+                return first.offset < second.offset
+            }
+            .map(\.element)
+    }
+
+    /// The two short lines of `entry`'s chip, and what VoiceOver says of
+    /// it. Under way: the score, the favorite's first, over "Live" and the
+    /// clock. To come: the day over the time ("Tomorrow" over "12:20 AM").
+    /// Played: the result, the favorite's score first ("L 1–2"), over
+    /// "Final". No game: the record, or the poll rank, over the season's
+    /// state.
+    static func chipText(
+        for entry: HomeHeroEntry,
+        now: Date,
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> HomeHeroChipText {
+        let name = entry.team.shortName
+        guard let featured = entry.featured else {
+            return idleChipText(for: entry)
+        }
+        let game = featured.game
+        switch featured.phase {
+        case .live:
+            guard let live = featured.live else {
+                return HomeHeroChipText(title: "Live", subtitle: nil, spoken: "\(name), live")
+            }
+            let own = featured.favoriteIsHome ? live.state.homeScore : live.state.awayScore
+            let other = featured.favoriteIsHome ? live.state.awayScore : live.state.homeScore
+            let clock = live.state.clock
+            return HomeHeroChipText(
+                title: ScoreLine.score(team: "\(own)", opponent: "\(other)"),
+                subtitle: clock.isEmpty ? "Live" : "Live \(clock)",
+                spoken: "\(name), live, \(own) to \(other), \(live.state.stage)"
+            )
+        case .upcoming:
+            let label = GameCardContent.startLabel(for: game.dateAsDate, now: now, calendar: calendar)
+            let time = GameCardContent.timeLabel(of: game.dateAsDate, calendar: calendar)
+            // "Tomorrow 12:20 AM" splits into its day and its time; "In 25
+            // min" and "Oct 12" carry no time, so it goes beneath whole.
+            let day = label.hasSuffix(time)
+                ? String(label.dropLast(time.count)).trimmingCharacters(in: .whitespaces)
+                : label
+            guard !day.isEmpty else {
+                return HomeHeroChipText(title: time, subtitle: nil, spoken: "\(name), \(time)")
+            }
+            return HomeHeroChipText(title: day, subtitle: time, spoken: "\(name), \(day) \(time)")
+        case .final:
+            let hasScore = !game.score.isEmpty && !game.opponentScore.isEmpty
+            guard let outcome = GameCardContent.outcome(of: game) else {
+                return HomeHeroChipText(title: "Final", subtitle: nil, spoken: "\(name), final")
+            }
+            let letter: String
+            let word: String
+            switch outcome {
+            case .win:
+                letter = "W"
+                word = "won"
+            case .loss:
+                letter = "L"
+                word = "lost"
+            case .draw:
+                letter = String(entry.team.league.descriptor.drawLabel.prefix(1)).uppercased()
+                word = "drew"
+            }
+            guard hasScore else {
+                return HomeHeroChipText(title: letter, subtitle: "Final", spoken: "\(name), final, \(word)")
+            }
+            return HomeHeroChipText(
+                title: ScoreLine.result(letter, team: game.score, opponent: game.opponentScore),
+                subtitle: "Final",
+                spoken: "\(name), final, \(word) \(game.score) to \(game.opponentScore)"
+            )
+        }
+    }
+
+    /// The chip of a team with no game to lead with.
+    private static func idleChipText(for entry: HomeHeroEntry) -> HomeHeroChipText {
+        let summary = entry.summary
+        let name = entry.team.shortName
+        let state = idleLabel(for: summary)
+        if let record = summary.header.record {
+            let spokenRecord = "record " + record.replacingOccurrences(of: "-", with: " and ")
+            return HomeHeroChipText(title: record, subtitle: state, spoken: "\(name), \(spokenRecord), \(state)")
+        }
+        if let rank = summary.pollRank, let badge = PollRanks.badge(rank: rank) {
+            return HomeHeroChipText(title: badge, subtitle: state, spoken: "\(name), ranked number \(rank), \(state)")
+        }
+        let abbreviation = entry.team.abbreviation.isEmpty ? name : entry.team.abbreviation
+        return HomeHeroChipText(title: abbreviation, subtitle: state, spoken: "\(name), \(state)")
+    }
+
+    /// A team's state in two words, for a chip with no game: "Season
+    /// over", "Preseason", or, between games with none listed, "No game
+    /// set".
+    static func idleLabel(for summary: HomeTeamSummary) -> String {
+        switch summary.status {
+        case .loading: return HomeTeamSummary.Status.loading.text
+        case .seasonOver: return HomeTeamSummary.Status.seasonOver.text
+        case .preseason: return HomeTeamSummary.Status.preseason.text
+        case .live, .next, .last: return "No game set"
+        }
+    }
+
+    /// The kicker over `entry`'s page: "Next up · NFL Week 7", "Live · 2nd
+    /// Quarter · 14:14", "Final · MLS", "Season complete · MLB". Drawn in
+    /// capitals by the hero.
+    static func heroEyebrow(for entry: HomeHeroEntry) -> String {
+        let league = entry.team.league
+        guard let featured = entry.featured else {
+            switch entry.summary.status {
+            case .seasonOver: return "Season complete · \(league.badge)"
+            case .preseason: return "Preseason · \(league.badge)"
+            case .loading, .live, .next, .last: return league.badge
+            }
+        }
+        let context = competitionContext(of: featured.game, league: league)
+        switch featured.phase {
+        case .live:
+            if let live = featured.live {
+                return "Live · \(live.state.stage)"
+            }
+            return "Live · \(context)"
+        case .upcoming:
+            return "Next up · \(context)"
+        case .final:
+            return "Final · \(context)"
+        }
+    }
+
+    /// What `game` is part of, in a few words: its league and week or
+    /// stage ("NFL Week 7", "MLB Postseason"), the league alone ("MLS"),
+    /// or a cup tie's competition ("FA Cup").
+    static func competitionContext(of game: Game, league: LeagueID) -> String {
+        let label = GameCardContent.competitionLabel(of: game, league: league)
+        if let competition = game.competition, competition != league {
+            return label ?? league.badge
+        }
+        return label.map { "\(league.badge) \($0)" } ?? league.badge
+    }
+
+    /// The line under a page's matchup: "Tomorrow 12:20 AM · NBC · Lumen
+    /// Field" for a game to come; the channel and venue while it's live;
+    /// "Today · Sporting Park" once it's over. `nil` where the feed gave
+    /// none of them.
+    static func heroMeta(
+        for featured: HomeFeaturedGame,
+        now: Date,
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> String? {
+        let game = featured.game
+        var parts: [String] = []
+        switch featured.phase {
+        case .upcoming:
+            if !game.date.isEmpty {
+                parts.append(GameCardContent.cardStartLabel(for: game.dateAsDate, now: now, calendar: calendar))
+            }
+            if let broadcast = GameCardContent.broadcast(of: game) {
+                parts.append(broadcast)
+            }
+        case .live:
+            if let broadcast = GameCardContent.broadcast(of: game) {
+                parts.append(broadcast)
+            }
+        case .final:
+            if !game.date.isEmpty {
+                parts.append(relativeDay(of: game.dateAsDate, now: now, calendar: calendar))
+            }
+        }
+        if let venue = GameCardContent.venue(of: game) {
+            parts.append(venue)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// "Today", "Yesterday", else the date ("Sun, Oct 12").
+    static func relativeDay(of date: Date, now: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)
+        ).day ?? 0
+        if days == 1 { return "Yesterday" }
+        return GameCardContent.fullDate(of: date, now: now, calendar: calendar)
+    }
+
+    /// A page of the hero as VoiceOver says it, in one piece: its kicker,
+    /// the matchup away side first with the scores once there are some,
+    /// the countdown to a game to come, and the line beneath. With no game:
+    /// the team, its record or rank, its place, and what its season is
+    /// waiting for.
+    static func heroSpokenLabel(
+        for entry: HomeHeroEntry,
+        now: Date,
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> String {
+        var parts: [String] = [heroEyebrow(for: entry).replacingOccurrences(of: " · ", with: ", ")]
+        guard let featured = entry.featured else {
+            let summary = entry.summary
+            var line: [String] = [entry.team.shortName]
+            if let record = summary.header.record {
+                line.append("record " + record.replacingOccurrences(of: "-", with: " and "))
+            } else if let rank = summary.pollRank, rank > 0 {
+                line.append("ranked number \(rank)")
+            }
+            if let standing = summary.header.standing {
+                line.append(standing)
+            }
+            parts.append(line.joined(separator: ", "))
+            if let sentence = idleSentence(for: summary) {
+                parts.append(sentence)
+            }
+            return parts.joined(separator: ". ")
+        }
+
+        let game = featured.game
+        let favorite = entry.team.shortName
+        let opponent = game.opponent.isEmpty ? "TBD" : game.opponent
+        let away = featured.favoriteIsHome ? opponent : favorite
+        let home = featured.favoriteIsHome ? favorite : opponent
+        switch featured.phase {
+        case .live:
+            if let live = featured.live {
+                parts.append("\(away) \(live.state.awayScore), \(home) \(live.state.homeScore)")
+            } else {
+                parts.append("\(away) at \(home)")
+            }
+        case .upcoming:
+            parts.append("\(away) at \(home)")
+            parts.append(spokenCountdown(to: game.dateAsDate, from: now))
+        case .final:
+            if game.score.isEmpty || game.opponentScore.isEmpty {
+                parts.append("\(away) at \(home)")
+            } else {
+                let awayScore = featured.favoriteIsHome ? game.opponentScore : game.score
+                let homeScore = featured.favoriteIsHome ? game.score : game.opponentScore
+                parts.append("\(away) \(awayScore), \(home) \(homeScore)")
+            }
+        }
+        if let meta = heroMeta(for: featured, now: now, calendar: calendar) {
+            parts.append(meta.replacingOccurrences(of: " · ", with: ", "))
+        }
+        return parts.joined(separator: ". ")
+    }
+
+    /// The sentence under a page with no game: where next season's games
+    /// will appear, for a season over; that none are listed yet, before
+    /// one. `nil` while the season loads.
+    static func idleSentence(for summary: HomeTeamSummary) -> String? {
+        switch summary.status {
+        case .loading:
+            return nil
+        case .seasonOver:
+            return "Next season's schedule appears here when \(summary.team.league.badge) releases it."
+        case .preseason, .live, .next, .last:
+            return "No games on the schedule yet."
+        }
+    }
+
+    /// The time from `now` to `start` as the hero counts it down, two
+    /// figures at most so each stays large: days and hours beyond a day,
+    /// hours and minutes within one, minutes alone inside the hour (never
+    /// less than one). Empty once `start` is reached.
+    static func countdown(to start: Date, from now: Date) -> [HomeCountdownUnit] {
+        let remaining = Int(start.timeIntervalSince(now))
+        guard remaining > 0 else { return [] }
+        let days = remaining / 86_400
+        let hours = (remaining % 86_400) / 3_600
+        let hour = HomeCountdownUnit(
+            value: hours, short: hours == 1 ? "hr" : "hrs", spoken: hours == 1 ? "hour" : "hours", letter: "h"
+        )
+        if days > 0 {
+            let day = HomeCountdownUnit(
+                value: days, short: days == 1 ? "day" : "days", spoken: days == 1 ? "day" : "days", letter: "d"
+            )
+            return [day, hour]
+        }
+        let minutes = hours > 0 ? (remaining % 3_600) / 60 : max(1, (remaining + 59) / 60)
+        let minute = HomeCountdownUnit(
+            value: minutes, short: "min", spoken: minutes == 1 ? "minute" : "minutes", letter: "m"
+        )
+        return hours > 0 ? [hour, minute] : [minute]
+    }
+
+    /// `countdown(to:from:)` on one line, for the collapsed bar: "2h 5m",
+    /// "1d 4h", "25m"; "Now" once the start is reached.
+    static func compactCountdown(to start: Date, from now: Date) -> String {
+        let units = countdown(to: start, from: now)
+        guard !units.isEmpty else { return "Now" }
+        return units.map { "\($0.value)\($0.letter)" }.joined(separator: " ")
+    }
+
+    /// `countdown(to:from:)` for VoiceOver: "Starts in 2 hours, 5 minutes";
+    /// "Starting" once the start is reached.
+    static func spokenCountdown(to start: Date, from now: Date) -> String {
+        let units = countdown(to: start, from: now)
+        guard !units.isEmpty else { return "Starting" }
+        return "Starts in " + units.map { "\($0.value) \($0.spoken)" }.joined(separator: ", ")
+    }
+
+    // MARK: Opponents
+
+    /// A stand-in team for the opponent a schedule names, for its crest:
+    /// the opponent's id and the schedule's logo, or for a monogram its
+    /// name and an abbreviation from it.
+    static func opponentStandIn(of game: Game, league: LeagueID) -> TeamRef {
+        TeamRef(
+            league: league, espnID: game.opponentID.isEmpty ? game.opponent : game.opponentID,
+            displayName: game.opponent, shortName: game.opponent,
+            abbreviation: opponentAbbreviation(of: game), location: "",
+            colorHex: "", alternateColorHex: "",
+            logoURL: game.opponentID.isEmpty ? nil : URL(string: game.opponentLogo),
+            logoDarkURL: nil, logoAsset: nil
+        )
+    }
+
+    /// The opponent's name cut to three capitals, where nothing better is
+    /// known: the schedule feeds carry no abbreviation.
+    static func opponentAbbreviation(of game: Game) -> String {
+        String(game.opponent.prefix(3)).uppercased()
+    }
+
+    /// The catalog id of the opponent in `game`, a game of `team`'s own
+    /// league; `nil` for a cup tie, whose opponent may be filed under
+    /// another league, or where the feed gave the opponent no id.
+    static func opponentTeamID(of game: Game, team: TeamRef) -> TeamRef.ID? {
+        guard !game.opponentID.isEmpty, game.isLeagueGame(of: team.league) else { return nil }
+        return TeamRef.id(league: team.league, espnID: game.opponentID)
     }
 
     // MARK: My Teams
@@ -988,6 +1414,47 @@ extension HomeFeed {
         }
     }
 
+    /// A live game's stage cut to fit a score card or a row's status
+    /// column: "4th Quarter · 0:48" as "4th 0:48", "2nd Half · 67'" as
+    /// "2nd 67'". "Halftime" and anything else stay as they are.
+    static func shortStage(_ stage: String) -> String {
+        var short = stage
+        for word in [" Quarter", " Period", " Half", " Inning"] {
+            short = short.replacingOccurrences(of: word, with: "")
+        }
+        return short.replacingOccurrences(of: " · ", with: " ")
+    }
+
+    /// The one line under `entry`'s two teams on its score card: where a
+    /// live game is ("3rd 7:21"; the card says "Live" before it), a game
+    /// to come's start ("Tomorrow 1:00 AM"), or "Final" and, when it
+    /// wasn't today, its day.
+    static func leagueCardStatus(
+        of entry: HomeLeagueGame,
+        now: Date,
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> String {
+        let status = leagueStatus(of: entry, now: now, calendar: calendar)
+        switch entry.phase {
+        case .live:
+            return shortStage(status.detail ?? "")
+        case .upcoming:
+            return status.primary
+        case .final:
+            return [status.primary, status.detail].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+
+    /// What a league's games are, after its name: "3 live" while any is
+    /// under way, else "2 upcoming", else "5 final"; `nil` with none.
+    static func leagueSummary(_ games: [HomeLeagueGame]) -> String? {
+        let live = games.filter { $0.phase == .live }.count
+        if live > 0 { return "\(live) live" }
+        let upcoming = games.filter { $0.phase == .upcoming }.count
+        if upcoming > 0 { return "\(upcoming) upcoming" }
+        return games.isEmpty ? nil : "\(games.count) final"
+    }
+
     /// The game a league row opens, as its sheet (`GameDetailView`) takes
     /// one: from the favorite's side where the reader follows a team in
     /// it, else the home side's, built from the board — the sheet loads
@@ -1033,6 +1500,23 @@ extension HomeFeed {
 }
 
 extension HomeLeagueGame {
+    /// Whether a card or row picks `competitor` out: the winner of a game
+    /// played out, both sides of a draw; while it's live, the side ahead,
+    /// or both while level; before it starts, the reader's own team.
+    func isEmphasized(_ competitor: ScoreboardCompetitor) -> Bool {
+        let other = competitor.teamID == away.teamID ? home : away
+        switch phase {
+        case .upcoming:
+            return isFavorite(competitor)
+        case .live:
+            guard let own = competitor.score, let theirs = other.score else { return true }
+            return own >= theirs
+        case .final:
+            guard board.completed else { return false }
+            return isWinner(competitor) || !isWinner(other)
+        }
+    }
+
     /// "Arsenal 2, Chelsea 1, Final": away first, as the row reads; "Eagles
     /// at Bears, Mon 8:15 PM, ESPN" before a score; ranks spoken, and the
     /// reader's own team said.
@@ -1062,6 +1546,124 @@ extension HomeLeagueGame {
     }
 }
 
+// MARK: - This Week's rows
+
+/// What a row of This Week says of a favorite's game
+/// (`HomeFeed.agendaRow`): which side the favorite is, the scores once
+/// there are some, which side to pick out, and the status at its trailing
+/// end.
+struct HomeAgendaRowContent: Equatable, Sendable {
+    /// What the row is, which names its accessibility identifier.
+    enum Kind: Equatable, Sendable {
+        /// Still to come, or called off: `home.upcoming.<id>`.
+        case upcoming
+        /// Under way: `home.live.<id>`.
+        case live
+        /// Played out: `home.result.<id>`.
+        case result
+
+        var identifierPrefix: String {
+            switch self {
+            case .upcoming: "home.upcoming."
+            case .live: "home.live."
+            case .result: "home.result."
+            }
+        }
+    }
+
+    var kind: Kind
+    /// Whether the favorite is the home side, drawn second.
+    var favoriteIsHome: Bool
+    var favoriteScore: String?
+    var opponentScore: String?
+    var favoriteEmphasized: Bool
+    var opponentEmphasized: Bool
+    /// The start time, "Live", "Final", "Cancelled" or "Postponed".
+    var status: String
+    /// Under the status: the channel, the league, or where a live game is.
+    var statusDetail: String?
+    /// The favorite's result, lettered before "Final".
+    var outcome: Record.Outcome?
+}
+
+extension HomeFeed {
+    /// A row of This Week for `entry` at `now`.
+    ///
+    /// - To come: the favorite picked out, the start time over the channel,
+    ///   or over the league where the feed names none.
+    /// - Under way: the scores as `liveScore` has them, the side ahead
+    ///   picked out (both while level), "Live" over the stage.
+    /// - Played: the scores, the winner picked out (both in a draw), the
+    ///   favorite's result lettered before "Final", over the league.
+    static func agendaRow(
+        for entry: HomeGame,
+        liveScore: LiveGameScore?,
+        now: Date,
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> HomeAgendaRowContent {
+        let game = entry.game
+        let league = entry.team.league
+        // A cup tie names its cup; a league game its league.
+        let competition: String
+        if let cup = game.competition, cup != league {
+            competition = GameCardContent.competitionLabel(of: game, league: league) ?? league.badge
+        } else {
+            competition = league.badge
+        }
+        var content = HomeAgendaRowContent(
+            kind: .upcoming,
+            favoriteIsHome: game.gameHome,
+            favoriteScore: nil,
+            opponentScore: nil,
+            favoriteEmphasized: true,
+            opponentEmphasized: false,
+            status: "TBD",
+            statusDetail: competition,
+            outcome: nil
+        )
+        switch GameCardContent.phase(of: game, now: now, liveScore: liveScore) {
+        case .cancelled:
+            content.status = "Cancelled"
+        case .postponed:
+            content.status = "Postponed"
+        case .upcoming:
+            content.status = GameCardContent.timeLabel(of: game.dateAsDate, calendar: calendar)
+            content.statusDetail = GameCardContent.broadcast(of: game) ?? competition
+        case .live:
+            content.kind = .live
+            content.status = "Live"
+            content.statusDetail = GameCardContent.liveStage(of: game, league: league.descriptor).map(shortStage)
+            if let liveScore {
+                content.favoriteScore = "\(liveScore.score)"
+                content.opponentScore = "\(liveScore.opponentScore)"
+                content.favoriteEmphasized = liveScore.score >= liveScore.opponentScore
+                content.opponentEmphasized = liveScore.opponentScore >= liveScore.score
+            }
+        case .final:
+            content.kind = .result
+            content.status = "Final"
+            if !game.score.isEmpty, !game.opponentScore.isEmpty {
+                content.favoriteScore = game.score
+                content.opponentScore = game.opponentScore
+            }
+            switch GameCardContent.outcome(of: game) {
+            case .win:
+                content.outcome = .win
+            case .loss:
+                content.outcome = .loss
+                content.favoriteEmphasized = false
+                content.opponentEmphasized = true
+            case .draw:
+                content.outcome = .draw
+                content.opponentEmphasized = true
+            case nil:
+                break
+            }
+        }
+        return content
+    }
+}
+
 /// One answer from the tables Home loads per favorite (`HomeViewModel
 /// .loadTables()`).
 private enum HomeTableAnswer: Sendable {
@@ -1080,7 +1682,9 @@ private enum HomeTableAnswer: Sendable {
 ///   Activities read.
 /// - The hero, My Teams' records and form, and This Week read the
 ///   favorites' seasons the center loaded to know which boards to poll
-///   (`followedSeason(of:)`).
+///   (`followedSeason(of:)`). The hero's second light takes each opponent's
+///   colour from the team catalog (`resolveOpponents(in:)`), which the app
+///   has usually read already.
 /// - Standings, poll ranks and top performers come from the hour-long
 ///   shared stores (`StandingsStore`, `PollRankStore`, `TeamLeadersStore`),
 ///   asked once when the favorites change and again on pull to refresh: no
@@ -1129,6 +1733,12 @@ final class HomeViewModel {
     /// Each favorite college league's poll, from `PollRankStore`.
     private var pollRanksByLeague: [LeagueID: PollRanks] = [:]
 
+    /// The hero games' opponents the catalog has listed
+    /// (`resolveOpponents(in:)`), by `TeamRef.ID`.
+    private var opponents: [TeamRef.ID: TeamRef] = [:]
+    /// The opponents already asked for, found or not.
+    @ObservationIgnored private var opponentLookups: Set<TeamRef.ID> = []
+
     /// Whether the standings, polls and leaders have answered since the
     /// favorites last changed: their sections' placeholders until then.
     private(set) var tablesState: SectionLoadState = .loading
@@ -1156,6 +1766,7 @@ final class HomeViewModel {
     private let loadLeaders: @Sendable (TeamRef) async -> [LeaderBoard]
     private let loadPollRanks: @Sendable (LeagueID) async -> PollRanks
     private let loadLeagueBoard: @Sendable (String, FeedCachePolicy) async -> Result<[ScoreboardGame], NetworkError>
+    private let loadTeam: @Sendable (TeamRef.ID) async -> TeamRef?
     private let clock: @MainActor () -> Date
 
     init(
@@ -1167,6 +1778,7 @@ final class HomeViewModel {
         loadLeagueBoard: @escaping @Sendable (String, FeedCachePolicy) async -> Result<[ScoreboardGame], NetworkError> = { url, policy in
             await HTTPClient.shared.fetch(url, cache: policy).map(empty: []) { parseScoreboard(from: $0).games }
         },
+        loadTeam: @escaping @Sendable (TeamRef.ID) async -> TeamRef? = { await RemoteTeamCatalog.shared.team(id: $0) },
         now: @escaping @MainActor () -> Date = { HomeViewModel.launchNow() }
     ) {
         self.scoreboards = scoreboards
@@ -1175,6 +1787,7 @@ final class HomeViewModel {
         self.loadLeaders = loadLeaders
         self.loadPollRanks = loadPollRanks
         self.loadLeagueBoard = loadLeagueBoard
+        self.loadTeam = loadTeam
         self.clock = now
         self.now = now()
     }
@@ -1220,30 +1833,28 @@ final class HomeViewModel {
         HomeFeed.games(teams: teams, seasons: seasons)
     }
 
-    var liveGames: [HomeLiveGame] {
-        HomeFeed.liveGames(teams: teams, boards: scoreboards.games, seasons: seasons)
-    }
-
-    /// The hero's game (`HomeFeed.featured`).
-    var featured: HomeFeaturedGame? {
+    /// The hero's pages and their chips, one per favorite, the most
+    /// pressing first (`HomeFeed.heroEntries`); My Teams' tiles take the
+    /// same order.
+    var heroEntries: [HomeHeroEntry] {
         let seasons = seasons
-        return HomeFeed.featured(
-            live: HomeFeed.liveGames(teams: teams, boards: scoreboards.games, seasons: seasons),
-            games: HomeFeed.games(teams: teams, seasons: seasons),
+        let live = HomeFeed.liveGames(teams: teams, boards: scoreboards.games, seasons: seasons)
+        return HomeFeed.heroEntries(
+            summaries: summaries(seasons: seasons, live: live),
+            seasons: seasons,
+            live: live,
             now: now
         )
     }
 
-    /// This Week's days (`HomeFeed.week`).
-    var week: [HomeWeekDay] {
-        HomeFeed.week(allGames, now: now)
+    /// This Week's rows (`HomeFeed.agenda`).
+    var agenda: [HomeGame] {
+        HomeFeed.agenda(allGames, now: now)
     }
 
-    /// My Teams' cards, one per favorite, in favorites order.
-    var teamSummaries: [HomeTeamSummary] {
-        let seasons = seasons
-        let live = HomeFeed.liveGames(teams: teams, boards: scoreboards.games, seasons: seasons)
-        return teams.map { team -> HomeTeamSummary in
+    /// Each favorite's summary, in favorites order.
+    private func summaries(seasons: [TeamRef.ID: [Game]], live: [HomeLiveGame]) -> [HomeTeamSummary] {
+        teams.map { team -> HomeTeamSummary in
             // A season that failed to load reads as an empty one: the
             // card falls back to the standings' record.
             let games: [Game]?
@@ -1255,11 +1866,73 @@ final class HomeViewModel {
             return HomeFeed.teamSummary(
                 team: team,
                 games: games,
-                live: live.first { $0.team.id == team.id },
+                live: HomeFeed.liveGame(for: team, season: seasons[team.id] ?? [], in: live),
                 standings: standingsByLeague[team.league],
                 pollRanks: pollRanksByLeague[team.league] ?? .empty,
                 now: now
             )
+        }
+    }
+
+    // MARK: Opponents
+
+    /// The opponent in a hero page's game as a team, with its colours and
+    /// abbreviation, for the page's second light and the collapsed bar:
+    /// another favorite, else the catalog's listing once
+    /// `resolveOpponents(in:)` has found it, else the board's reading of
+    /// the game. `nil` where none of them knows the team.
+    func opponent(in featured: HomeFeaturedGame) -> TeamRef? {
+        let game = featured.game
+        guard !game.opponentID.isEmpty else { return nil }
+        if let id = HomeFeed.opponentTeamID(of: game, team: featured.team) {
+            if let favorite = teams.first(where: { $0.id == id }) {
+                return favorite
+            }
+            if let listed = opponents[id] {
+                return listed
+            }
+        }
+        let competition = game.competition ?? featured.team.league
+        let board = (scoreboards.games[competition] ?? []).first { board in
+            board.gameID == game.gameID && board.teams[game.opponentID] != nil
+        }
+        return board.map { HomeFeed.standIn(game.opponentID, on: $0, league: competition) }
+    }
+
+    /// Looks up in the catalog the opponents of `entries`' games that it
+    /// hasn't been asked for yet. A team the catalog doesn't list is not
+    /// asked for again.
+    func resolveOpponents(in entries: [HomeHeroEntry]) async {
+        let favorites = Set(teams.map(\.id))
+        var wanted: [TeamRef.ID] = []
+        for entry in entries {
+            guard let featured = entry.featured,
+                  let id = HomeFeed.opponentTeamID(of: featured.game, team: entry.team),
+                  !favorites.contains(id), !opponentLookups.contains(id), !wanted.contains(id)
+            else { continue }
+            wanted.append(id)
+        }
+        guard !wanted.isEmpty else { return }
+        opponentLookups.formUnion(wanted)
+
+        let load = loadTeam
+        let found = await withTaskGroup(
+            of: (TeamRef.ID, TeamRef?).self,
+            returning: [(TeamRef.ID, TeamRef?)].self
+        ) { group in
+            for id in wanted {
+                group.addTask { (id, await load(id)) }
+            }
+            var found: [(TeamRef.ID, TeamRef?)] = []
+            for await answer in group {
+                found.append(answer)
+            }
+            return found
+        }
+        for (id, team) in found {
+            if let team {
+                opponents[id] = team
+            }
         }
     }
 

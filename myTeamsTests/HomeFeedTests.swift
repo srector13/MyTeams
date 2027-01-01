@@ -207,66 +207,309 @@ struct HomeFeedTests {
 
     // MARK: This Week
 
-    @Test("This Week runs three days back to seven on, each day's games in start order")
-    func weekStrip() {
-        let late = HomeGame(team: chiefs, game: game(id: "1", start: Self.now.addingTimeInterval(4 * 3600)))
-        let early = HomeGame(team: jayhawks, game: game(id: "2", start: Self.now.addingTimeInterval(-3 * 3600), completed: true))
-        let threeBack = HomeGame(team: chiefs, game: game(id: "3", start: Self.now.addingTimeInterval(-3 * 86_400), completed: true))
-        let fourBack = HomeGame(team: chiefs, game: game(id: "4", start: Self.now.addingTimeInterval(-4 * 86_400), completed: true))
-        let sevenOn = HomeGame(team: chiefs, game: game(id: "5", start: Self.now.addingTimeInterval(7 * 86_400)))
-        let eightOn = HomeGame(team: chiefs, game: game(id: "6", start: Self.now.addingTimeInterval(8 * 86_400)))
-
-        let week = HomeFeed.week([late, eightOn, early, fourBack, sevenOn, threeBack], now: Self.now, calendar: Self.calendar)
+    @Test("This Week lists the games from today through seven days on, soonest first")
+    func agenda() {
         let today = Self.calendar.startOfDay(for: Self.now)
-        #expect(week.count == 11)
-        #expect(week.first?.date == today.addingTimeInterval(-3 * 86_400))
-        #expect(week.last?.date == today.addingTimeInterval(7 * 86_400))
-        #expect(week.first?.games.map(\.id) == ["3"])
-        #expect(week.last?.games.map(\.id) == ["5"])
-        // Played and to come alike, in start order.
-        #expect(week.first(where: { $0.date == today })?.games.map(\.id) == ["2", "1"])
-        #expect(!week.flatMap(\.games).contains(where: { $0.id == "4" || $0.id == "6" }))
+        let played = HomeGame(team: jayhawks, game: game(id: "1", start: Self.now.addingTimeInterval(-3 * 3600), completed: true))
+        let tonight = HomeGame(team: chiefs, game: game(id: "2", start: Self.now.addingTimeInterval(4 * 3600)))
+        let yesterday = HomeGame(team: chiefs, game: game(id: "3", start: today.addingTimeInterval(-3600), completed: true))
+        let sevenOn = HomeGame(team: chiefs, game: game(id: "4", start: today.addingTimeInterval(7 * 86_400 + 23 * 3600)))
+        let eightOn = HomeGame(team: chiefs, game: game(id: "5", start: today.addingTimeInterval(8 * 86_400)))
+        var undatedGame = game(id: "6", start: Self.now)
+        undatedGame.date = ""
+        let undated = HomeGame(team: chiefs, game: undatedGame)
+
+        let rows = HomeFeed.agenda(
+            [sevenOn, tonight, eightOn, undated, yesterday, played], now: Self.now, calendar: Self.calendar
+        )
+        // Today's result with the games to come; yesterday's and the
+        // eighth day's are past its ends.
+        #expect(rows.map(\.id) == ["1", "2", "4"])
+        #expect(HomeFeed.agenda([yesterday, eightOn], now: Self.now, calendar: Self.calendar).isEmpty)
     }
 
-    @Test("This Week opens on today, else the next day with games, else the last one")
-    func weekDefaultDay() {
-        let today = Self.calendar.startOfDay(for: Self.now)
-        let tomorrowGame = HomeGame(team: chiefs, game: game(id: "1", start: Self.now.addingTimeInterval(86_400)))
-        let todayGame = HomeGame(team: chiefs, game: game(id: "2", start: Self.now.addingTimeInterval(3600)))
-        let yesterdayGame = HomeGame(team: chiefs, game: game(id: "3", start: Self.now.addingTimeInterval(-86_400), completed: true))
-
-        func opening(_ games: [HomeGame]) -> Date {
-            HomeFeed.defaultDay(in: HomeFeed.week(games, now: Self.now, calendar: Self.calendar), now: Self.now, calendar: Self.calendar)
+    @Test("A row of This Week reads as the game stands: to come, under way, or played")
+    func agendaRows() {
+        func row(_ game: Game, liveScore: LiveGameScore? = nil) -> HomeAgendaRowContent {
+            HomeFeed.agendaRow(
+                for: HomeGame(team: chiefs, game: game), liveScore: liveScore, now: Self.now, calendar: Self.calendar
+            )
         }
-        #expect(opening([tomorrowGame, todayGame, yesterdayGame]) == today)
-        #expect(opening([tomorrowGame, yesterdayGame]) == today.addingTimeInterval(86_400))
-        #expect(opening([yesterdayGame]) == today.addingTimeInterval(-86_400))
-        #expect(opening([]) == today)
-    }
 
-    @Test("A day's key is its date in the calendar, zero-padded")
-    func weekDayKey() {
-        #expect(HomeFeed.dayKey(Self.now, calendar: Self.calendar) == "2026-10-06")
+        // To come: the favorite picked out, the time over the channel.
+        var next = game(id: "1", start: Self.now.addingTimeInterval(26 * 3600), opponent: "Chargers")
+        next.channel = "CBS"
+        let upcoming = row(next)
+        #expect(upcoming.kind == .upcoming)
+        #expect(upcoming.kind.identifierPrefix == "home.upcoming.")
+        #expect(upcoming.favoriteIsHome)
+        #expect(upcoming.favoriteScore == nil)
+        #expect(upcoming.opponentScore == nil)
+        #expect(upcoming.favoriteEmphasized)
+        #expect(!upcoming.opponentEmphasized)
+        #expect(upcoming.status == GameCardContent.timeLabel(of: next.dateAsDate, calendar: Self.calendar))
+        #expect(upcoming.statusDetail == "CBS")
+        #expect(upcoming.outcome == nil)
+        // No channel named: the league instead.
+        next.channel = "TBD"
+        #expect(row(next).statusDetail == "NFL")
+
+        // Under way: the scores, the side ahead picked out, both level.
+        let started = game(id: "2", start: Self.now.addingTimeInterval(-3600))
+        let behind = row(started, liveScore: LiveGameScore(score: 10, opponentScore: 14))
+        #expect(behind.kind == .live)
+        #expect(behind.kind.identifierPrefix == "home.live.")
+        #expect(behind.status == "Live")
+        #expect(behind.favoriteScore == "10")
+        #expect(behind.opponentScore == "14")
+        #expect(!behind.favoriteEmphasized)
+        #expect(behind.opponentEmphasized)
+        let level = row(started, liveScore: LiveGameScore(score: 7, opponentScore: 7))
+        #expect(level.favoriteEmphasized)
+        #expect(level.opponentEmphasized)
+
+        // Played: the winner picked out, the result lettered, the league.
+        let won = row(game(id: "3", start: Self.now.addingTimeInterval(-5 * 3600), completed: true, win: true))
+        #expect(won.kind == .result)
+        #expect(won.kind.identifierPrefix == "home.result.")
+        #expect(won.status == "Final")
+        #expect(won.statusDetail == "NFL")
+        #expect(won.outcome == .win)
+        #expect(won.favoriteScore == "24")
+        #expect(won.opponentScore == "17")
+        #expect(won.favoriteEmphasized)
+        #expect(!won.opponentEmphasized)
+        let lost = row(game(id: "4", start: Self.now.addingTimeInterval(-5 * 3600), completed: true))
+        #expect(lost.outcome == .loss)
+        #expect(!lost.favoriteEmphasized)
+        #expect(lost.opponentEmphasized)
+
+        // Called off: it says so, with no score.
+        let calledOff = row(game(id: "5", start: Self.now.addingTimeInterval(3600), cancelled: true))
+        #expect(calledOff.kind == .upcoming)
+        #expect(calledOff.status == "Cancelled")
+        #expect(calledOff.favoriteScore == nil)
     }
 
     // MARK: Hero
 
-    @Test("The hero features the soonest game to come, else a result from the last day")
-    func featuredGame() {
-        let soon = HomeGame(team: jayhawks, game: game(id: "1", start: Self.now.addingTimeInterval(3 * 3600)))
-        let later = HomeGame(team: chiefs, game: game(id: "2", start: Self.now.addingTimeInterval(2 * 86_400)))
-        let lastNight = HomeGame(team: chiefs, game: game(id: "3", start: Self.now.addingTimeInterval(-10 * 3600), completed: true, win: true))
-        let lastWeek = HomeGame(team: chiefs, game: game(id: "4", start: Self.now.addingTimeInterval(-3 * 86_400), completed: true))
+    /// A favorite's game under way, as its league's board reads it.
+    private func liveGame(
+        _ id: String, team: TeamRef, home: Int, away: Int, favoriteIsHome: Bool, scheduled: Game?
+    ) -> HomeLiveGame {
+        HomeLiveGame(
+            team: team,
+            info: GameActivityInfo(
+                gameID: id, teamID: team.espnID, league: team.league.path,
+                homeName: "Home", awayName: "Away", matchup: "Away at Home", kickoff: nil
+            ),
+            state: GameActivityState(
+                homeScore: home, awayScore: away, period: 2, clock: "14:14", phase: .live, periodLabel: "2nd Quarter"
+            ),
+            favoriteIsHome: favoriteIsHome,
+            game: scheduled
+        )
+    }
 
-        let next = HomeFeed.featured(live: [], games: [later, lastNight, soon], now: Self.now)
+    /// A page of the hero for `team`, from its season as the model builds
+    /// one.
+    private func heroEntry(_ team: TeamRef, season: [Game], live: HomeLiveGame? = nil) -> HomeHeroEntry {
+        HomeHeroEntry(
+            team: team,
+            featured: HomeFeed.heroGame(for: team, season: season, live: live, now: Self.now),
+            summary: HomeFeed.teamSummary(
+                team: team, games: season, live: live, standings: nil, pollRanks: .empty, now: Self.now
+            )
+        )
+    }
+
+    @Test("A team's page leads with its next game or its latest result, whichever is nearer")
+    func heroGame() {
+        let soon = game(id: "1", start: Self.now.addingTimeInterval(3 * 3600))
+        let later = game(id: "2", start: Self.now.addingTimeInterval(2 * 86_400))
+        let lastNight = game(id: "3", start: Self.now.addingTimeInterval(-10 * 3600), completed: true, win: true)
+        let lastWeek = game(id: "4", start: Self.now.addingTimeInterval(-3 * 86_400), completed: true)
+        let calledOff = game(id: "5", start: Self.now.addingTimeInterval(3600), cancelled: true)
+
+        // The soonest game to come, one called off passed over.
+        let next = HomeFeed.heroGame(for: chiefs, season: [later, calledOff, soon, lastWeek], live: nil, now: Self.now)
         #expect(next?.id == "1")
         #expect(next?.phase == .upcoming)
 
-        let result = HomeFeed.featured(live: [], games: [lastWeek, lastNight], now: Self.now)
+        // Ten hours after a result, the next game two days off: the result.
+        let result = HomeFeed.heroGame(for: chiefs, season: [later, lastNight], live: nil, now: Self.now)
         #expect(result?.id == "3")
         #expect(result?.phase == .final)
 
-        #expect(HomeFeed.featured(live: [], games: [lastWeek], now: Self.now) == nil)
+        // The next game three hours off: nearer than the result is old.
+        let nearer = HomeFeed.heroGame(for: chiefs, season: [soon, lastNight], live: nil, now: Self.now)
+        #expect(nearer?.id == "1")
+
+        // A result more than a day old leads nothing.
+        #expect(HomeFeed.heroGame(for: chiefs, season: [lastWeek], live: nil, now: Self.now) == nil)
+
+        // A game under way leads whatever else there is.
+        let scheduled = game(id: "6", start: Self.now.addingTimeInterval(-3600))
+        let live = liveGame("6", team: chiefs, home: 7, away: 3, favoriteIsHome: true, scheduled: scheduled)
+        let underWay = HomeFeed.heroGame(for: chiefs, season: [soon, scheduled, lastNight], live: live, now: Self.now)
+        #expect(underWay?.id == "6")
+        #expect(underWay?.phase == .live)
+        #expect(underWay?.favoriteIsHome == true)
+    }
+
+    @Test("Two favorites in one live game each read it from their own side")
+    func sharedLiveGame() {
+        let scheduled = game(id: "77", start: Self.now.addingTimeInterval(-3600))
+        let live = [liveGame("77", team: chiefs, home: 21, away: 17, favoriteIsHome: true, scheduled: scheduled)]
+
+        #expect(HomeFeed.liveGame(for: chiefs, season: [scheduled], in: live)?.favoriteIsHome == true)
+        let other = HomeFeed.liveGame(for: jayhawks, season: [scheduled], in: live)
+        #expect(other?.team == jayhawks)
+        #expect(other?.favoriteIsHome == false)
+        #expect(other?.game == scheduled)
+        #expect(HomeFeed.liveGame(for: jayhawks, season: [], in: live) == nil)
+    }
+
+    @Test("The hero's pages go live first, then the soonest game, then the latest result, then the rest as followed")
+    func heroOrder() throws {
+        let royals = try #require(TeamCatalog.seeded(league: .mlb, espnID: "7"))
+        let sporting = try #require(TeamCatalog.seeded(league: .mls, espnID: "186"))
+        let teams = [jayhawks, chiefs, royals, sporting]
+
+        func entries(_ seasons: [TeamRef.ID: [Game]], live: [HomeLiveGame]) -> [HomeHeroEntry] {
+            let summaries = teams.map { team in
+                HomeFeed.teamSummary(
+                    team: team,
+                    games: seasons[team.id],
+                    live: HomeFeed.liveGame(for: team, season: seasons[team.id] ?? [], in: live),
+                    standings: nil,
+                    pollRanks: .empty,
+                    now: Self.now
+                )
+            }
+            return HomeFeed.heroEntries(summaries: summaries, seasons: seasons, live: live, now: Self.now)
+        }
+
+        var seasons: [TeamRef.ID: [Game]] = [
+            jayhawks.id: [],
+            chiefs.id: [game(id: "next", start: Self.now.addingTimeInterval(20 * 3600))],
+            royals.id: [game(id: "old", start: Self.now.addingTimeInterval(-40 * 86_400), completed: true)],
+            sporting.id: [game(id: "final", start: Self.now.addingTimeInterval(-2 * 3600), completed: true)],
+        ]
+        let quiet = entries(seasons, live: [])
+        #expect(quiet.map(\.team) == [chiefs, sporting, jayhawks, royals])
+        #expect(quiet.map(\.kind) == [.upcoming, .final, .idle, .idle])
+
+        // The Royals' game starts: they lead, the others keep their order.
+        let scheduled = game(id: "live", start: Self.now.addingTimeInterval(-3600))
+        seasons[royals.id] = [scheduled]
+        let live = [liveGame("live", team: royals, home: 2, away: 1, favoriteIsHome: true, scheduled: scheduled)]
+        let busy = entries(seasons, live: live)
+        #expect(busy.map(\.team) == [royals, chiefs, sporting, jayhawks])
+        #expect(busy.first?.kind == .live)
+
+        // Two games to come: the sooner first, whichever was followed first.
+        seasons[jayhawks.id] = [game(id: "sooner", start: Self.now.addingTimeInterval(2 * 3600))]
+        #expect(entries(seasons, live: []).map(\.team).prefix(2) == [jayhawks, chiefs])
+    }
+
+    @Test("A chip says its team's state in two short lines, and in words to VoiceOver")
+    func chipText() {
+        func chip(_ entry: HomeHeroEntry) -> HomeHeroChipText {
+            HomeFeed.chipText(for: entry, now: Self.now, calendar: Self.calendar)
+        }
+
+        // To come: the day over the time.
+        let next = game(id: "1", start: Self.now.addingTimeInterval(26 * 3600))
+        let nextTime = GameCardContent.timeLabel(of: next.dateAsDate, calendar: Self.calendar)
+        let upcoming = chip(heroEntry(chiefs, season: [next]))
+        #expect(upcoming.title == "Tomorrow")
+        #expect(upcoming.subtitle == nextTime)
+        #expect(upcoming.spoken == "Chiefs, Tomorrow \(nextTime)")
+
+        // Inside the hour: the countdown, the time beneath.
+        let soon = game(id: "2", start: Self.now.addingTimeInterval(25 * 60))
+        let imminent = chip(heroEntry(chiefs, season: [soon]))
+        #expect(imminent.title == "In 25 min")
+        #expect(imminent.subtitle == GameCardContent.timeLabel(of: soon.dateAsDate, calendar: Self.calendar))
+
+        // Played: the result, the favorite's score first.
+        let lost = chip(heroEntry(chiefs, season: [game(id: "3", start: Self.now.addingTimeInterval(-3 * 3600), completed: true)]))
+        #expect(lost.title == "L 24–17")
+        #expect(lost.subtitle == "Final")
+        #expect(lost.spoken == "Chiefs, final, lost 24 to 17")
+
+        // Under way: the score, the favorite's first, over the clock.
+        let scheduled = game(id: "4", start: Self.now.addingTimeInterval(-3600))
+        let live = liveGame("4", team: chiefs, home: 21, away: 17, favoriteIsHome: false, scheduled: scheduled)
+        let underWay = chip(heroEntry(chiefs, season: [scheduled], live: live))
+        #expect(underWay.title == "17–21")
+        #expect(underWay.subtitle == "Live 14:14")
+        #expect(underWay.spoken == "Chiefs, live, 17 to 21, 2nd Quarter · 14:14")
+
+        // No game: the team's short code over its season's state.
+        let idle = chip(heroEntry(jayhawks, season: []))
+        #expect(idle.title == "KU")
+        #expect(idle.subtitle == "Preseason")
+        #expect(idle.spoken == "Jayhawks, Preseason")
+    }
+
+    @Test("The hero's kicker names the phase and what the game is part of; the line beneath, when and where")
+    func heroWords() {
+        var next = game(id: "1", start: Self.now.addingTimeInterval(26 * 3600))
+        next.weekText = "Week 7"
+        next.channel = "NBC"
+        next.location = "Lumen Field"
+        let upcoming = heroEntry(chiefs, season: [next])
+        #expect(HomeFeed.heroEyebrow(for: upcoming) == "Next up · NFL Week 7")
+        let start = GameCardContent.cardStartLabel(for: next.dateAsDate, now: Self.now, calendar: Self.calendar)
+        #expect(upcoming.featured.flatMap { HomeFeed.heroMeta(for: $0, now: Self.now, calendar: Self.calendar) }
+            == "\(start) · NBC · Lumen Field")
+
+        var played = game(id: "2", start: Self.now.addingTimeInterval(-3 * 3600), completed: true, win: true)
+        played.location = "Arrowhead Stadium"
+        let final = heroEntry(chiefs, season: [played])
+        #expect(HomeFeed.heroEyebrow(for: final) == "Final · NFL")
+        #expect(final.featured.flatMap { HomeFeed.heroMeta(for: $0, now: Self.now, calendar: Self.calendar) }
+            == "Today · Arrowhead Stadium")
+        #expect(HomeFeed.relativeDay(of: Self.now.addingTimeInterval(-20 * 3600), now: Self.now, calendar: Self.calendar) == "Yesterday")
+
+        let scheduled = game(id: "3", start: Self.now.addingTimeInterval(-3600))
+        let live = liveGame("3", team: chiefs, home: 21, away: 17, favoriteIsHome: true, scheduled: scheduled)
+        let underWay = heroEntry(chiefs, season: [scheduled], live: live)
+        #expect(HomeFeed.heroEyebrow(for: underWay) == "Live · 2nd Quarter · 14:14")
+        // One label for VoiceOver: the kicker, then the matchup away first.
+        #expect(HomeFeed.heroSpokenLabel(for: underWay, now: Self.now, calendar: Self.calendar)
+            == "Live, 2nd Quarter, 14:14. Raiders 17, Chiefs 21")
+
+        let idle = heroEntry(jayhawks, season: [])
+        #expect(HomeFeed.heroEyebrow(for: idle) == "Preseason · NCAAM")
+        #expect(HomeFeed.idleSentence(for: idle.summary) == "No games on the schedule yet.")
+        #expect(HomeFeed.heroSpokenLabel(for: idle, now: Self.now, calendar: Self.calendar)
+            == "Preseason, NCAAM. Jayhawks. No games on the schedule yet.")
+    }
+
+    @Test("The countdown shows two figures at most: days and hours, hours and minutes, or minutes alone")
+    func countdown() {
+        let hours = Self.now.addingTimeInterval(2 * 3600 + 5 * 60 + 30)
+        #expect(HomeFeed.countdown(to: hours, from: Self.now).map(\.value) == [2, 5])
+        #expect(HomeFeed.countdown(to: hours, from: Self.now).map(\.short) == ["hrs", "min"])
+        #expect(HomeFeed.compactCountdown(to: hours, from: Self.now) == "2h 5m")
+        #expect(HomeFeed.spokenCountdown(to: hours, from: Self.now) == "Starts in 2 hours, 5 minutes")
+
+        let days = Self.now.addingTimeInterval(86_400 + 4 * 3600 + 12 * 60)
+        #expect(HomeFeed.countdown(to: days, from: Self.now).map(\.short) == ["day", "hrs"])
+        #expect(HomeFeed.compactCountdown(to: days, from: Self.now) == "1d 4h")
+
+        // Inside the hour: minutes alone, rounded up, never none.
+        #expect(HomeFeed.compactCountdown(to: Self.now.addingTimeInterval(24 * 60 + 1), from: Self.now) == "25m")
+        #expect(HomeFeed.compactCountdown(to: Self.now.addingTimeInterval(20), from: Self.now) == "1m")
+        #expect(HomeFeed.spokenCountdown(to: Self.now.addingTimeInterval(60), from: Self.now) == "Starts in 1 minute")
+
+        // Reached.
+        #expect(HomeFeed.countdown(to: Self.now, from: Self.now).isEmpty)
+        #expect(HomeFeed.compactCountdown(to: Self.now.addingTimeInterval(-60), from: Self.now) == "Now")
+        #expect(HomeFeed.spokenCountdown(to: Self.now, from: Self.now) == "Starting")
     }
 
     // MARK: My Teams
@@ -314,6 +557,24 @@ struct HomeFeedTests {
         #expect(midSeason.footText.hasPrefix("Next vs Chargers"))
     }
 
+    @Test("A tile's line under its figure is the poll rank and the place, the rank said once")
+    func standingLine() {
+        func summary(pollRank: Int?, standing: String?) -> HomeTeamSummary {
+            HomeTeamSummary(
+                team: jayhawks,
+                header: TeamHeaderSummary(standing: standing),
+                pollRank: pollRank,
+                status: .preseason
+            )
+        }
+        #expect(summary(pollRank: 17, standing: "3rd in Big 12").standingLine == "No. 17 · 3rd in Big 12")
+        #expect(summary(pollRank: nil, standing: "1st in AFC").standingLine == "1st in AFC")
+        #expect(summary(pollRank: 17, standing: nil).standingLine == "No. 17")
+        // A poll's own standing already says the rank.
+        #expect(summary(pollRank: 5, standing: "No. 5 in AP Top 25").standingLine == "No. 5 in AP Top 25")
+        #expect(summary(pollRank: nil, standing: nil).standingLine == nil)
+    }
+
     // MARK: Standings
 
     private func entry(_ id: String, rank: Int) -> StandingsEntry {
@@ -351,36 +612,89 @@ struct HomeFeedTests {
 
     // MARK: Layout
 
-    @Test("Home's layout reads leniently: unknown values dropped, missing sections added shown")
+    @Test("Home's layout reads leniently: unknown values dropped, missing sections added")
     func sectionLayout() {
         #expect(HomeSectionLayout(storage: "") == .standard)
         #expect(HomeSectionLayout(storage: HomeSectionLayout.standard.storage) == .standard)
 
-        // A section the string doesn't name goes in after the one it follows
-        // by default (Top Performers after Standings, Around Your Leagues
-        // after This Week), or last when that one isn't named either.
-        let custom = HomeSectionLayout(storage: "news,-standings,bogus,week")
-        #expect(custom.order == [.news, .standings, .performers, .week, .leagues, .myTeams])
-        #expect(custom.hidden == [.standings])
-        #expect(custom.visible == [.news, .performers, .week, .leagues, .myTeams])
+        // A section the string names stays as it says, shown or hidden; one
+        // it doesn't goes in after the one it follows by default.
+        let custom = HomeSectionLayout(storage: "news,standings,bogus,week")
+        #expect(custom.order == [.news, .standings, .week, .myTeams, .leagues, .performers])
+        #expect(custom.hidden.isEmpty)
         #expect(HomeSectionLayout(storage: custom.storage) == custom)
 
-        let moved = HomeSectionLayout.standard.moving(fromOffsets: IndexSet(integer: 5), toOffset: 0)
+        // The standings, unnamed, go in hidden: they are off by default.
+        let unnamed = HomeSectionLayout(storage: "news,-week")
+        #expect(unnamed.order == [.news, .standings, .week, .myTeams, .leagues, .performers])
+        #expect(unnamed.hidden == [.week, .standings])
+        #expect(unnamed.visible == [.news, .myTeams, .leagues, .performers])
+
+        let moved = HomeSectionLayout.standard.moving(fromOffsets: IndexSet(integer: 4), toOffset: 0)
         #expect(moved.order.first == .news)
         #expect(HomeSectionLayout.standard.setting(.news, shown: false).visible.contains(.news) == false)
+        #expect(HomeSectionLayout.standard.setting(.standings, shown: true).visible.last == .standings)
     }
 
-    @Test("Around Your Leagues follows This Week by default and in a layout saved before it existed")
-    func leaguesSectionPlacement() {
-        #expect(HomeSectionLayout.standard.order == [.myTeams, .week, .leagues, .standings, .performers, .news])
-        // A reader's reordered layout from before the section.
-        let saved = HomeSectionLayout(storage: "week,myTeams,-standings,performers,news")
-        #expect(saved.order == [.week, .leagues, .myTeams, .standings, .performers, .news])
-        #expect(saved.visible.contains(.leagues))
-        #expect(HomeSectionLayout(storage: "myTeams,-leagues,week").hidden == [.leagues])
-        // Full width on an iPad, beneath the balanced columns.
-        #expect(HomeSectionKind.leagues.regularColumn == .fullWidth)
+    @Test("Home leads with This Week by default, the standings held back until switched on")
+    func defaultLayout() {
+        #expect(HomeSectionLayout.standard.order == [.week, .myTeams, .leagues, .performers, .news, .standings])
+        #expect(HomeSectionLayout.standard.visible == [.week, .myTeams, .leagues, .performers, .news])
+        #expect(HomeSectionLayout.standard.storage == "week,myTeams,leagues,performers,news,-standings")
+        // On an iPad: the week and the teams beside the leagues and the
+        // leaders, the news under both.
+        #expect(HomeSectionKind.week.regularColumn == .leading)
+        #expect(HomeSectionKind.myTeams.regularColumn == .leading)
+        #expect(HomeSectionKind.leagues.regularColumn == .trailing)
+        #expect(HomeSectionKind.performers.regularColumn == .trailing)
+        #expect(HomeSectionKind.news.regularColumn == .fullWidth)
         #expect(HomeSectionKind.leagues.title == "Around Your Leagues")
+    }
+
+    @Test("A layout saved under the old default becomes the new one; any other keeps its order, the standings hidden")
+    func layoutMigration() {
+        // Never changed, or changed back: the new default.
+        #expect(HomeSectionLayout.migratedFromLegacy(storage: "") == "")
+        #expect(HomeSectionLayout.migratedFromLegacy(storage: "myTeams,week,leagues,standings,performers,news") == "")
+        // The old default from before Around Your Leagues existed.
+        #expect(HomeSectionLayout.migratedFromLegacy(storage: "myTeams,week,standings,performers,news") == "")
+
+        // The reader's own order is kept, with the standings hidden.
+        #expect(HomeSectionLayout.migratedFromLegacy(storage: "week,myTeams,leagues,standings,performers,news")
+            == "week,myTeams,leagues,-standings,performers,news")
+        // So is what they had hidden.
+        #expect(HomeSectionLayout.migratedFromLegacy(storage: "myTeams,week,leagues,standings,performers,-news")
+            == "myTeams,week,leagues,-standings,performers,-news")
+        // What an old string didn't name goes in where it read then.
+        let partial = HomeSectionLayout(storage: HomeSectionLayout.migratedFromLegacy(storage: "news,-standings,bogus,week"))
+        #expect(partial.order == [.news, .standings, .performers, .week, .leagues, .myTeams])
+        #expect(partial.hidden == [.standings])
+    }
+
+    @Test("A stored layout is migrated once, so standings switched back on stay on")
+    func storedLayoutMigratesOnce() throws {
+        let suite = "HomeSectionLayoutTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let reordered = "week,myTeams,leagues,standings,performers,news"
+
+        defaults.set(reordered, forKey: HomeSectionLayout.storageKey)
+        HomeSectionLayout.migrateStoredLayoutIfNeeded(defaults: defaults)
+        #expect(defaults.string(forKey: HomeSectionLayout.storageKey) == "week,myTeams,leagues,-standings,performers,news")
+        #expect(defaults.integer(forKey: HomeSectionLayout.versionKey) == HomeSectionLayout.currentVersion)
+
+        // The reader switches the standings back on: left alone from now on.
+        defaults.set(reordered, forKey: HomeSectionLayout.storageKey)
+        HomeSectionLayout.migrateStoredLayoutIfNeeded(defaults: defaults)
+        #expect(defaults.string(forKey: HomeSectionLayout.storageKey) == reordered)
+
+        // A fresh install stores nothing but the version.
+        let freshSuite = "HomeSectionLayoutTests.\(UUID().uuidString)"
+        let fresh = try #require(UserDefaults(suiteName: freshSuite))
+        defer { fresh.removePersistentDomain(forName: freshSuite) }
+        HomeSectionLayout.migrateStoredLayoutIfNeeded(defaults: fresh)
+        #expect(fresh.string(forKey: HomeSectionLayout.storageKey) == nil)
+        #expect(fresh.integer(forKey: HomeSectionLayout.versionKey) == HomeSectionLayout.currentVersion)
     }
 
     @Test("With no game live, upcoming or recent, Home is the news feed alone")
@@ -451,18 +765,6 @@ struct HomeFeedTests {
         #expect(HomeFeed.combinedState([.loading, .failed]) == .loading)
         #expect(HomeFeed.combinedState([.failed, .loaded]) == .loaded)
         #expect(HomeFeed.combinedState([.failed, .failed]) == .failed)
-    }
-}
-
-@Suite("Home iPad performer grid")
-struct HomePerformerGridTests {
-    @Test("Four performers make a 2 × 2, never 3 + 1; three or fewer sit in one row")
-    func columns() {
-        #expect(HomePerformerGrid.columns(for: 1) == 1)
-        #expect(HomePerformerGrid.columns(for: 3) == 3)
-        #expect(HomePerformerGrid.columns(for: 4) == 2)
-        #expect(HomePerformerGrid.columns(for: 5) == 3)
-        #expect(HomePerformerGrid.columns(for: 6) == 3)
     }
 }
 
@@ -734,6 +1036,66 @@ struct HomeLeaguesTests {
         let cancelled = try #require(HomeFeed.leagueGames(mlb.games, league: .mlb, favorites: [], settings: .standard).first { $0.id == "401817103" })
         #expect(HomeFeed.leagueStatus(of: cancelled, now: sunday).primary == "Canceled")
         #expect(cancelled.shownScore(cancelled.home) == nil)
+    }
+
+    @Test("A card picks out the winner, the side ahead while live (both while level), the reader's team before")
+    func emphasis() throws {
+        func game(_ board: ScoreboardGame, favorites: [TeamRef] = []) throws -> HomeLeagueGame {
+            var settings = HomeLeaguesSettings.standard
+            settings.includesMyTeams = true
+            return try #require(HomeFeed.leagueGames([board], league: .nfl, favorites: favorites, settings: settings).first)
+        }
+
+        let live = try game(board("live", state: "in", start: -hour, away: ("1", 14, nil), home: ("2", 10, nil)))
+        #expect(live.isEmphasized(live.away))
+        #expect(!live.isEmphasized(live.home))
+        let level = try game(board("level", state: "in", start: -hour, away: ("1", 7, nil), home: ("2", 7, nil)))
+        #expect(level.isEmphasized(level.away))
+        #expect(level.isEmphasized(level.home))
+
+        let final = try game(board("final", state: "post", start: -4 * hour, away: ("1", 3, nil), home: ("2", 20, nil)))
+        #expect(!final.isEmphasized(final.away))
+        #expect(final.isEmphasized(final.home))
+        let draw = try game(board("draw", state: "post", start: -4 * hour, away: ("1", 1, nil), home: ("2", 1, nil)))
+        #expect(draw.isEmphasized(draw.away))
+        #expect(draw.isEmphasized(draw.home))
+
+        // Before it starts: the reader's own team, if either is.
+        let upcoming = try game(board("next", state: "pre", start: 2 * hour, away: ("12", 0, nil), home: ("2", 0, nil)), favorites: [chiefs])
+        #expect(upcoming.isEmphasized(upcoming.away))
+        #expect(!upcoming.isEmphasized(upcoming.home))
+        let neither = try game(board("other", state: "pre", start: 2 * hour))
+        #expect(!neither.isEmphasized(neither.away))
+        #expect(!neither.isEmphasized(neither.home))
+    }
+
+    @Test("A league's label counts its most pressing games; a card's status line is short")
+    func railWords() throws {
+        let live = board("live", state: "in", start: -hour)
+        let upcoming = board("next", state: "pre", start: 2 * hour)
+        let final = board("final", state: "post", start: -4 * hour)
+        func games(_ boards: [ScoreboardGame]) -> [HomeLeagueGame] {
+            HomeFeed.leagueGames(boards, league: .nfl, favorites: [], settings: .standard)
+        }
+        #expect(HomeFeed.leagueSummary(games([final, upcoming, live, live])) == "1 live")
+        #expect(HomeFeed.leagueSummary(games([final, upcoming, board("next2", state: "pre", start: 3 * hour)])) == "2 upcoming")
+        #expect(HomeFeed.leagueSummary(games([final])) == "1 final")
+        #expect(HomeFeed.leagueSummary([]) == nil)
+
+        #expect(HomeFeed.shortStage("4th Quarter · 0:48") == "4th 0:48")
+        #expect(HomeFeed.shortStage("2nd Half · 67'") == "2nd 67'")
+        #expect(HomeFeed.shortStage("3rd Period · 12:01") == "3rd 12:01")
+        #expect(HomeFeed.shortStage("5th Inning") == "5th")
+        #expect(HomeFeed.shortStage("Halftime") == "Halftime")
+
+        // A live card says where the game is, after its own "Live".
+        let nfl = parseScoreboard(from: try Fixture.json("nfl_scoreboard_20260927"))
+        let listed = games(nfl.games)
+        let sunday = try #require(parseGameDate("2026-09-27T23:00Z"))
+        let underWay = try #require(listed.first { $0.id == "401872962" })
+        #expect(HomeFeed.leagueCardStatus(of: underWay, now: sunday) == "4th 0:48")
+        let played = try #require(listed.first { $0.phase == .final })
+        #expect(HomeFeed.leagueCardStatus(of: played, now: sunday).hasPrefix("Final"))
     }
 
     @Test("A league row opens a game sheet from the favorite's side, else the home side's")
