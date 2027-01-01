@@ -978,7 +978,9 @@ final class GUIAuditScreenshotTests: XCTestCase {
         let field = app.searchFields.firstMatch
         // On a cold launch the bar can redraw under the first tap.
         for _ in 0..<3 where !field.exists {
+            // The button in Home's bar on an iPhone; the tab on an iPad.
             let tabs = [
+                app.buttons["home.search"].firstMatch,
                 app.tabBars.buttons["search.tab"].firstMatch,
                 app.tabBars.buttons["Search"].firstMatch,
                 app.buttons["search.tab"].firstMatch,
