@@ -170,26 +170,42 @@ private struct TeamLinkTap: ViewModifier {
 
 /// A sheet's crests close the sheet, then open the team's page under it.
 /// The crest of the team whose page the sheet is over only closes it.
+///
+/// The page opens once the sheet has gone, not as it goes: a page pushed
+/// while a sheet was still closing (a game's sheet zooming back to its
+/// card) was dropped, and the tap only closed the sheet.
 private struct TeamLinkSheet: ViewModifier {
+    /// The team to open when the sheet has closed.
+    @MainActor
+    private final class Pending {
+        var team: TeamRef?
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openTeamLink) private var open
     @Environment(\.teamLinkPageID) private var pageID
+
+    @State private var pending = Pending()
 
     func body(content: Content) -> some View {
         content
             .environment(\.openTeamLink, closing)
             .environment(\.teamLinkPageID, nil)
+            .onDisappear {
+                guard let team = pending.team else { return }
+                pending.team = nil
+                open?(team)
+            }
     }
 
     private var closing: (@MainActor (TeamRef) -> Void)? {
-        guard let open else { return nil }
+        guard open != nil else { return nil }
         let close = dismiss
         let underneath = pageID
+        let pending = pending
         return { team in
+            pending.team = team.id == underneath ? nil : team
             close()
-            if team.id != underneath {
-                open(team)
-            }
         }
     }
 }
