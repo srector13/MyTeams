@@ -682,6 +682,44 @@ final class GUIAuditScreenshotTests: XCTestCase {
         }
     }
 
+    /// Two favorites under one name and crest, the Jayhawks' men's and
+    /// women's basketball teams, told apart by their codes: on Home's
+    /// chips, rows and tiles, under their tabs, and on the women's page.
+    @MainActor
+    func test16_TeamTags() {
+        let favorites = [
+            "basketball/mens-college-basketball:2305",
+            "basketball/womens-college-basketball:2305",
+            "football/nfl:12",
+            "baseball/mlb:7",
+        ].joined(separator: ",")
+        for dark in [false, true] {
+            run = "16-tags-\(dark ? "dark" : "light")"
+            counter = 0
+            let app = launch(dark: dark, favorites: favorites)
+            if waitForHome(app) {
+                pause(8)
+                shot("home-top")
+                walk(app, "home-scroll", steps: 3)
+                let women = app.buttons["teamPicker.team.basketball/womens-college-basketball:2305"].firstMatch
+                if women.exists {
+                    women.tap()
+                    pause(6)
+                    shot("womens-page")
+                } else {
+                    miss("the women's team's tab")
+                }
+                let men = app.buttons["teamPicker.team.basketball/mens-college-basketball:2305"].firstMatch
+                if men.exists {
+                    men.tap()
+                    pause(5)
+                    shot("mens-page")
+                }
+            }
+            app.terminate()
+        }
+    }
+
     // MARK: Tours
 
     /// Each bundled team's page from its hero to its roster, with every
