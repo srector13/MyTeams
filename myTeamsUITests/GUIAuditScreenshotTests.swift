@@ -621,6 +621,37 @@ final class GUIAuditScreenshotTests: XCTestCase {
             }
         }
 
+        // The Standings card's switch: the team's own table, then the
+        // whole league, on a professional team's page and a college's.
+        for index in [1, 0] where openTeam(app, index: index) {
+            pause(3)
+            guard let scope = reach("standings.scope", in: app, steps: 10) else {
+                miss("standings.scope on team \(index + 1)")
+                continue
+            }
+            _ = scope
+            pause(1)
+            shot("standings-team\(index + 1)-own")
+            let segments = app.segmentedControls["standings.scope"].buttons
+            if segments.count > 1 {
+                segments.element(boundBy: 1).tap()
+                pause(2)
+                shot("standings-team\(index + 1)-overall")
+                let full = element("standings.seeAll", in: app)
+                if full.exists, full.isHittable {
+                    full.tap()
+                    pause(2)
+                    shot("standings-team\(index + 1)-overall-sheet")
+                    element("standings.full.close", in: app).tapIfExists()
+                    pause(1)
+                }
+                segments.element(boundBy: 0).tap()
+                pause(1)
+            } else {
+                miss("standings.scope segments on team \(index + 1)")
+            }
+        }
+
         // Home, then Search.
         for _ in 0..<2 where home.exists {
             home.tap()
