@@ -39,12 +39,15 @@ struct HomeAgendaRow: View {
     let spokenLabel: String
     let action: @MainActor () -> Void
 
+    /// The favorites that share a name and crest, and their codes.
+    @Environment(\.teamTags) private var teamTags
+
     var body: some View {
         let game = entry.game
         let team = entry.team
         let isToday = Calendar.autoupdatingCurrent.isDate(game.dateAsDate, inSameDayAs: now)
         let favorite = MatchupLine(
-            name: team.shortName,
+            name: TeamTags.name(team.shortName, tag: teamTags[team.id]),
             score: content.favoriteScore,
             isEmphasized: content.favoriteEmphasized
         )
@@ -113,11 +116,14 @@ struct HomeTeamTile: View {
     let summary: HomeTeamSummary
     let action: @MainActor () -> Void
 
+    /// The favorites that share a name and crest, and their codes.
+    @Environment(\.teamTags) private var teamTags
+
     var body: some View {
         let team = summary.team
         let header = summary.header
         let tile = TeamTile(
-            name: team.shortName,
+            name: TeamTags.name(team.shortName, tag: teamTags[team.id]),
             fillHex: TeamColors.fillHex(for: team),
             figure: header.record ?? summary.headerStatusText,
             detail: summary.standingLine,

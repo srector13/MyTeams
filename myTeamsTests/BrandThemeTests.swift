@@ -353,12 +353,15 @@ struct BrandThemeTests {
     }
 
     @MainActor
-    @Test("Only an image decodes as the magic word's clip")
-    func clipDecoding() {
-        #expect(AnimatedGIF.image(from: Data()) == nil)
-        #expect(AnimatedGIF.image(from: Data("not a gif".utf8)) == nil)
-        #expect(MagicWordView.sources.count == 2)
-        #expect(MagicWordView.sources.allSatisfy { $0.scheme == "https" })
+    @Test("The refusal is the app's own: nothing is fetched for it")
+    func refusalIsDrawn() throws {
+        #expect(MagicWordView.stay == .seconds(3.5))
+        // No film clip, and no address to fetch one from, in the sources.
+        let source = try String(
+            contentsOf: Self.appSources.appendingPathComponent("Home Menus/ThemeSettingsView.swift"),
+            encoding: .utf8
+        )
+        #expect(!source.contains("tenor.com") && !source.contains("giphy.com") && !source.contains(".gif"))
     }
 
     // MARK: Onboarding

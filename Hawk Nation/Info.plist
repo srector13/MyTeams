@@ -10,6 +10,10 @@
 	<array>
 		<string>PolarReailty.Hawk-Nation.scoreboard-refresh</string>
 	</array>
+	<!-- The app uses only the system's HTTPS: no encryption of its own, so
+	     App Store Connect needs no export compliance answer per build. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleExecutable</key>

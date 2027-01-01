@@ -214,3 +214,49 @@ struct HomeLeaguesSettingsTests {
         #expect(HomeLeaguesSettings.pruned(storage: stored, favoriteLeagues: []) == nil)
     }
 }
+
+/// Settings → About → Legal & Privacy (`LegalText`), and the site's copy
+/// of it, which is the privacy policy address given to App Store Connect.
+@Suite("Legal and privacy")
+struct LegalTextTests {
+    /// The checkout's root, found from this file's path: the simulator
+    /// shares the Mac's file system.
+    private static let repository = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+
+    @Test("The screen has a trademark notice, the data's sources and the privacy policy, each with something to say")
+    func blocks() {
+        #expect(LegalText.all.map(\.title) == ["Trademarks", "Where the data comes from", "Privacy"])
+        #expect(Set(LegalText.all.map(\.id)).count == LegalText.all.count)
+        for block in LegalText.all {
+            #expect(!block.paragraphs.isEmpty)
+            #expect(block.paragraphs.allSatisfy { $0.count > 40 && $0.hasSuffix(".") })
+        }
+        #expect(LegalText.trademarks.paragraphs.joined().contains("not affiliated with"))
+        #expect(LegalText.privacy.paragraphs.joined().contains("no tracking"))
+    }
+
+    @Test("The site's privacy page says what the app's screen says, word for word")
+    func siteMatchesApp() throws {
+        let page = try String(contentsOf: Self.repository.appendingPathComponent("site/privacy.html"), encoding: .utf8)
+        for block in LegalText.all {
+            #expect(page.contains("<h2>\(block.title)</h2>"), "The page has no \(block.title) heading")
+            for paragraph in block.paragraphs {
+                #expect(page.contains("<p>\(paragraph)</p>"), "The page lacks: \(paragraph.prefix(60))")
+            }
+        }
+        #expect(page.contains("Last updated \(LegalText.privacyUpdated)"))
+        // The home page links to it.
+        let home = try String(contentsOf: Self.repository.appendingPathComponent("site/index.html"), encoding: .utf8)
+        #expect(home.contains("href=\"privacy.html\""))
+    }
+
+    @Test("The app tells App Store Connect it uses no encryption of its own")
+    func exportCompliance() throws {
+        let data = try Data(contentsOf: Self.repository.appendingPathComponent("Hawk Nation/Info.plist"))
+        let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        #expect(plist["ITSAppUsesNonExemptEncryption"] as? Bool == false)
+    }
+}
+

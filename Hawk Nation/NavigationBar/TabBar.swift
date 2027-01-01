@@ -258,6 +258,9 @@ struct Home: View {
         .environment(navigator)
         // Every crest is a link to its team's page (`TeamLogo`).
         .environment(\.openTeamLink, teamLink)
+        // Two favorites under one name and crest are told apart by a code
+        // (`TeamTags`).
+        .environment(\.teamTags, TeamTags.tags(for: teams))
         .task(id: store.teamIDs) {
             pages.retain(store.teamIDs + visitedIDs)
             teams = await store.teamRefs()
@@ -512,7 +515,9 @@ struct Home: View {
                 .modifier(TabPageChrome(theme: brandTheme))
         } label: {
             Label {
-                Text(team.shortName)
+                // "Jayhawks WBB" beside "Jayhawks MBB", where one name
+                // would be two tabs.
+                Text(TeamTags.tabLabel(for: team, tag: TeamTags.tags(for: teams)[team.id]))
             } icon: {
                 Image(uiImage: TabCrest.image(for: team, dark: colorScheme == .dark, scale: displayScale))
                     .renderingMode(.original)

@@ -1111,3 +1111,68 @@ struct TeamLinkTests {
     }
 }
 
+/// Two followed teams under one name and crest are told apart by a code
+/// (`TeamTags`).
+@Suite("Team tags")
+struct TeamTagsTests {
+    private func team(_ league: LeagueID, _ espnID: String, _ displayName: String, short: String, abbreviation: String = "") -> TeamRef {
+        TeamRef(
+            league: league, espnID: espnID,
+            displayName: displayName, shortName: short, abbreviation: abbreviation, location: "",
+            colorHex: "", alternateColorHex: "",
+            logoURL: nil, logoDarkURL: nil, logoAsset: nil
+        )
+    }
+
+    @Test("A school's teams in two leagues each carry their league's code; a team alone under its name carries none")
+    func tags() {
+        let men = team(.mensCollegeBasketball, "2305", "Kansas Jayhawks", short: "Jayhawks", abbreviation: "KU")
+        let women = team(.womensCollegeBasketball, "2305", "Kansas Jayhawks", short: "Kansas", abbreviation: "KU")
+        let football = team(.collegeFootball, "2305", "Kansas Jayhawks", short: "Jayhawks", abbreviation: "KU")
+        let chiefs = TeamRef.chiefs
+
+        #expect(TeamTags.tags(for: [men, chiefs]).isEmpty)
+        #expect(TeamTags.tags(for: []).isEmpty)
+        #expect(TeamTags.tags(for: [men, women, chiefs]) == [men.id: "MBB", women.id: "WBB"])
+        #expect(TeamTags.tags(for: [football, chiefs, men]) == [men.id: "MBB", football.id: "FB"])
+        #expect(TeamTags.tags(for: [men, women, football]).count == 3)
+        // The name is compared whole, and without regard to case.
+        let lower = team(.womensCollegeBasketball, "2305", "kansas jayhawks", short: "Kansas")
+        #expect(TeamTags.tags(for: [men, lower])[lower.id] == "WBB")
+        let state = team(.womensCollegeBasketball, "2306", "Kansas State Wildcats", short: "Wildcats")
+        #expect(TeamTags.tags(for: [men, state]).isEmpty)
+    }
+
+    @Test("A league without a college code goes by its badge")
+    func codes() {
+        #expect(TeamTags.code(for: .mensCollegeBasketball) == "MBB")
+        #expect(TeamTags.code(for: .womensCollegeBasketball) == "WBB")
+        #expect(TeamTags.code(for: .collegeFootball) == "FB")
+        #expect(TeamTags.code(for: .premierLeague) == LeagueID.premierLeague.badge)
+        #expect(TeamTags.code(for: .championsLeague) == "UCL")
+        #expect(TeamTags.spoken(for: .womensCollegeBasketball) == "women's basketball")
+        #expect(TeamTags.spoken(for: .nfl) == "NFL")
+    }
+
+    @Test("The code follows the name; a tab takes the abbreviation and the code")
+    func names() {
+        #expect(TeamTags.name("Jayhawks", tag: "WBB") == "Jayhawks WBB")
+        #expect(TeamTags.name("Jayhawks", tag: nil) == "Jayhawks")
+        #expect(TeamTags.name("Jayhawks", tag: "") == "Jayhawks")
+
+        let men = team(.mensCollegeBasketball, "2305", "Kansas Jayhawks", short: "Jayhawks", abbreviation: "KU")
+        #expect(TeamTags.tabLabel(for: men, tag: nil) == "Jayhawks")
+        #expect(TeamTags.tabLabel(for: men, tag: "") == "Jayhawks")
+        // The same shape for each of the school's teams, whatever short
+        // name its feed gives it.
+        #expect(TeamTags.tabLabel(for: men, tag: "MBB") == "KU MBB")
+        let women = team(.womensCollegeBasketball, "2305", "Kansas Jayhawks", short: "Kansas", abbreviation: "KU")
+        #expect(TeamTags.tabLabel(for: women, tag: "WBB") == "KU WBB")
+        // No abbreviation to go by: the short name and the code.
+        let unnamed = team(.collegeFootball, "1", "Long Name Mountaineers", short: "Mountaineers")
+        #expect(TeamTags.tabLabel(for: unnamed, tag: "FB") == "Mountaineers FB")
+        // An untagged team's long name is left alone.
+        #expect(TeamTags.tabLabel(for: unnamed, tag: nil) == "Mountaineers")
+    }
+}
+

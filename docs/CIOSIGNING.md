@@ -6,6 +6,7 @@ and profiles stored as repository secrets, exports an `.ipa`, and uploads it as
 a run artifact. You then install that artifact on registered test iPhones.
 
 This is **not** an App Store or TestFlight build. Nothing is uploaded to App Store Connect.
+For TestFlight and its public link, see [TESTFLIGHT.md](TESTFLIGHT.md).
 
 ## One run
 

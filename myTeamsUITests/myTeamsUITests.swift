@@ -660,6 +660,47 @@ final class myTeamsUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["teamPage.header"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    /// Another team's page is pushed over the selected tab's page. A
+    /// second tap on that tab goes back to the tab's own page, as it does
+    /// in the system's apps; the back button isn't the only way.
+    @MainActor
+    func testSecondTapOnTabLeavesAPushedTeamPage() throws {
+        let app = launchWithFixtures()
+        openKansasLeagueLeaders(app)
+
+        // AJ Dybantsa, BYU: first on the points board.
+        let dybantsa = app.buttons["leagueLeaders.row.5142718"].firstMatch
+        for _ in 0..<6 where !(dybantsa.exists && dybantsa.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(dybantsa.isHittable, "Dybantsa's row never showed on the leaders fixture's boards.")
+        dybantsa.tap()
+
+        let follow = app.buttons["teamPage.follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 15), "BYU's page never opened with a follow button.")
+        // The leader's sheet opens on the page: closed first.
+        let sheetClose = app.descendants(matching: .any)["playerDetail.close"].firstMatch
+        if sheetClose.waitForExistence(timeout: 8) {
+            sheetClose.tap()
+            XCTAssertTrue(sheetClose.waitForNonExistence(timeout: 5))
+        }
+
+        // Kansas's tab, already selected: by identifier, or by label on a
+        // launch whose bar lost its identifiers (`teamTabs`).
+        let byID = app.tabBars.buttons["teamPicker.team.basketball/mens-college-basketball:2305"]
+        let kansas = byID.exists
+            ? byID
+            : app.tabBars.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Jayhawks")).firstMatch
+        XCTAssertTrue(kansas.waitForExistence(timeout: 5), "Kansas's tab isn't in the bar.")
+        for _ in 0..<3 where !kansas.isHittable {
+            // The bar shrinks as the page scrolls; a pull brings it back.
+            app.swipeDown()
+        }
+        kansas.tap()
+        XCTAssertTrue(follow.waitForNonExistence(timeout: 8), "A second tap on the tab left BYU's page up.")
+        XCTAssertTrue(app.descendants(matching: .any)["teamPage.header"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     /// Whether `element`'s label changes from `label` within `timeout`.
     @MainActor
     private func waitForLabel(of element: XCUIElement, toDifferFrom label: String, timeout: TimeInterval = 5) -> Bool {
