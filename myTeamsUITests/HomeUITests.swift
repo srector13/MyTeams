@@ -9,11 +9,12 @@
 import XCTest
 
 /// The Home tab (t_0b94af11): first in the bar, where the app opens, with
-/// the way to Settings. Its page leads with the hero, then My Teams, This
-/// Week's strip of days and their games, and the favorites' news feed.
-/// Keyed on accessibility identifiers; the week tests pin Home's clock
-/// (`MYTEAMS_HOME_NOW`) against the Chiefs' fixture season, so the strip
-/// holds the same days and games whenever they run.
+/// the way to Settings. Its page leads with the hero, which pages across
+/// the favorites by its chips, then This Week's games, My Teams, Around
+/// Your Leagues and the favorites' news feed. Keyed on accessibility
+/// identifiers; the week tests pin Home's clock (`MYTEAMS_HOME_NOW`)
+/// against the Chiefs' fixture season, so This Week holds the same games
+/// whenever they run.
 final class HomeUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -34,33 +35,30 @@ final class HomeUITests: XCTestCase {
     private static let chiefs = "football/nfl:12"
 
     /// Sat, Sep 26, 2026, 12:00 UTC, in the Chiefs' fixture season: This
-    /// Week runs Sep 23 to Oct 3. Last played Sep 21 (401872945, final, five
-    /// days back, before the strip); next Sep 27 (401872952, in it) then
-    /// Oct 4 (401872976, past it). No scoreboard is served, so nothing is
-    /// live.
+    /// Week runs from that day to Oct 3. Last played Sep 21 (401872945,
+    /// final, five days back, before it); next Sep 27 (401872952, in it)
+    /// then Oct 4 (401872976, past it). No scoreboard is served, so nothing
+    /// is live.
     private static let midSeason = "1790424000"
 
-    /// Mon, Sep 21, 2026, 18:00 UTC, the day after the Chiefs beat the
-    /// Colts: This Week runs Sep 18 to Sep 28, holding that result
-    /// (401872945) and the next game (401872952), but not the Sep 15 result
-    /// (401872931) or the Oct 4 game (401872976).
-    private static let dayAfterResult = "1790013600"
+    /// Mon, Sep 21, 2026, 03:20 UTC, three hours after the Chiefs and the
+    /// Colts kicked off, a game the fixture lists as final: still the day
+    /// of the game in any time zone but those three hours short of
+    /// midnight at kick-off, so This Week holds that result (401872945)
+    /// among today's games, and the next game (401872952), but not the
+    /// Sep 15 result (401872931) or the Oct 4 game (401872976).
+    private static let nightOfResult = "1789960800"
 
     /// Mon, Jun 1, 2026, 12:00 UTC: months before the Chiefs' first game,
     /// so This Week has nothing to show.
     private static let offSeason = "1780315200"
 
-    /// The fixture games' starts, in seconds since 1970.
-    private static let colts = 1_789_950_000.0     // 401872945, Sep 21 00:20 UTC, final
-    private static let dolphins = 1_790_528_400.0  // 401872952, Sep 27 17:00 UTC
-    private static let broncos = 1_789_431_300.0   // 401872931, Sep 15 00:15 UTC, final
-
     /// Home's sections on `midSeason` in the default layout, top to bottom.
     /// Around Your Leagues shows for the Chiefs' NFL: the fixtures serve no
-    /// scoreboard, so its block loads, then offers a retry.
+    /// scoreboard, so its league loads, then offers a retry.
     private static let sections = [
-        "home.section.myTeams",
         "home.section.week",
+        "home.section.myTeams",
         "home.section.leagues",
         "home.section.news",
     ]
@@ -82,7 +80,7 @@ final class HomeUITests: XCTestCase {
     }
 
     /// Home's identifiers are there: the page, the hero leading with the
-    /// next game, the sections in order with a card for the favorite, and
+    /// next game, the sections in order with a tile for the favorite, and
     /// the Settings gear in its bar.
     @MainActor
     func testHomeShowsItsSections() throws {
@@ -93,7 +91,6 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home.settings"].exists, "No Settings button in Home's bar.")
         XCTAssertTrue(element("home.hero", in: app).waitForExistence(timeout: 10), "No hero at the top of Home.")
         XCTAssertTrue(app.buttons["home.hero.details"].waitForExistence(timeout: 10), "The hero has no next game to open.")
-        XCTAssertTrue(app.buttons["home.myTeams.\(Self.chiefs)"].waitForExistence(timeout: 10), "No card for the Chiefs in My Teams.")
 
         for identifier in Self.sections {
             let section = element(identifier, in: app)
@@ -103,6 +100,7 @@ final class HomeUITests: XCTestCase {
             }
             XCTAssertTrue(section.waitForExistence(timeout: 10), "No \(identifier) on Home.")
         }
+        XCTAssertTrue(app.buttons["home.myTeams.\(Self.chiefs)"].exists, "No tile for the Chiefs in My Teams.")
 
         // Top to bottom, as laid out: back to the top and read their
         // frames together.
@@ -111,63 +109,74 @@ final class HomeUITests: XCTestCase {
         }
         let laidOut = Self.sections.map { element($0, in: app).frame.minY }
         XCTAssertEqual(laidOut, laidOut.sorted(), "Home's sections are out of order.")
-        XCTAssertTrue(app.buttons["home.customize"].exists, "No Customize Home at the foot of the page.")
+        // At the foot of the page.
+        let customize = app.buttons["home.customize"]
+        for _ in 0..<8 where !customize.exists {
+            app.swipeUp()
+        }
+        XCTAssertTrue(customize.exists, "No Customize Home at the foot of the page.")
     }
 
-    /// This Week runs three days back to seven on: it opens on the next
-    /// day with a game, whose card is there; a day without games says so;
-    /// the game eight days on and the result five days back are past its
-    /// ends.
+    /// With more than one favorite the hero has a chip for each, one of
+    /// them selected, and tapping another selects it.
     @MainActor
-    func testThisWeekOpensOnTheNextGame() throws {
+    func testHeroChipsPickATeam() throws {
+        let app = launchWithFixtures(now: Self.midSeason)
+        XCTAssertTrue(element("home.hero", in: app).waitForExistence(timeout: 10), "No hero at the top of Home.")
+
+        let chips = Self.bundledTeams.split(separator: ",").map { app.buttons["home.chip.\($0)"] }
+        for chip in chips {
+            XCTAssertTrue(chip.waitForExistence(timeout: 10), "A favorite has no chip in the hero.")
+        }
+        XCTAssertEqual(chips.filter { $0.isSelected }.count, 1, "The hero opened on no one team.")
+
+        let other = try XCTUnwrap(chips.first { !$0.isSelected })
+        other.tap()
+        XCTAssertTrue(waitSelected(other), "Tapping a chip didn't select its team.")
+        XCTAssertEqual(chips.filter { $0.isSelected }.count, 1, "Two chips are selected.")
+    }
+
+    /// This Week runs from today to seven days on, a row a game: tomorrow's
+    /// is there and opens its sheet; the game eight days on and the result
+    /// five days back are past its ends.
+    @MainActor
+    func testThisWeekListsTheNextGame() throws {
         let app = launchWithFixtures(following: Self.chiefs, now: Self.midSeason)
 
         XCTAssertTrue(element("home.section.week", in: app).waitForExistence(timeout: 15), "No This Week on Home.")
         let tomorrow = app.buttons["home.upcoming.401872952"]
-        XCTAssertTrue(tomorrow.waitForExistence(timeout: 10), "This Week didn't open on tomorrow's game.")
-
-        // The strip's ends: Sep 23 and Oct 3.
-        let now = TimeInterval(Self.midSeason) ?? 0
-        let day: TimeInterval = 24 * 60 * 60
-        XCTAssertTrue(app.buttons["home.week.day.\(dayKey(now - 3 * day))"].exists, "The strip doesn't reach three days back.")
-        XCTAssertTrue(app.buttons["home.week.day.\(dayKey(now + 7 * day))"].exists, "The strip doesn't reach seven days on.")
-        XCTAssertFalse(app.buttons["home.week.day.\(dayKey(now - 4 * day))"].exists, "The strip reaches four days back.")
-        XCTAssertFalse(app.buttons["home.week.day.\(dayKey(now + 8 * day))"].exists, "The strip reaches eight days on.")
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 10), "Tomorrow's game isn't in This Week.")
         XCTAssertFalse(app.buttons["home.upcoming.401872976"].exists, "A game eight days on is in This Week.")
         XCTAssertFalse(app.buttons["home.result.401872945"].exists, "A result five days back is in This Week.")
+        XCTAssertFalse(element("home.week.empty", in: app).exists, "This Week says it has no games.")
 
-        // Today has no game: picking it says so, and the card goes.
-        let today = app.buttons["home.week.day.\(dayKey(now))"]
-        XCTAssertTrue(today.exists, "No day for today in the strip.")
-        today.tap()
-        XCTAssertTrue(element("home.week.dayEmpty", in: app).waitForExistence(timeout: 5), "A day without games didn't say so.")
-        XCTAssertTrue(tomorrow.waitForNonExistence(timeout: 5), "Tomorrow's game stayed under today.")
-
-        // And back to the game's day.
-        app.buttons["home.week.day.\(dayKey(Self.dolphins))"].tap()
-        XCTAssertTrue(tomorrow.waitForExistence(timeout: 5), "Picking the game's day didn't show its game.")
+        for _ in 0..<3 where !tomorrow.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(tomorrow.isHittable, "Tomorrow's game never scrolled into view.")
+        let close = app.buttons["gameDetail.close"]
+        // On a cold launch the page can redraw under the first tap.
+        for _ in 0..<3 where !close.exists {
+            tomorrow.tap()
+            _ = close.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(close.exists, "A row of This Week didn't open its game.")
     }
 
-    /// A result in the strip is a result card on its day: the day after
-    /// the Colts game, its day shows the final, and the next game is a day
-    /// away in the same strip. The Sep 15 result, six days back, is not.
+    /// A game played today is a result row among This Week's: the night of
+    /// the Colts game its final is there, and the next game is in the same
+    /// list. The Sep 15 result, six days back, is not.
     @MainActor
     func testThisWeekShowsResults() throws {
-        let app = launchWithFixtures(following: Self.chiefs, now: Self.dayAfterResult)
+        let app = launchWithFixtures(following: Self.chiefs, now: Self.nightOfResult)
 
         XCTAssertTrue(element("home.section.week", in: app).waitForExistence(timeout: 15), "No This Week on Home.")
-        let resultDay = app.buttons["home.week.day.\(dayKey(Self.colts))"]
-        XCTAssertTrue(resultDay.waitForExistence(timeout: 10), "The Colts game's day isn't in the strip.")
-        resultDay.tap()
-        XCTAssertTrue(app.buttons["home.result.401872945"].waitForExistence(timeout: 5), "The Colts result isn't on its day.")
+        XCTAssertTrue(app.buttons["home.result.401872945"].waitForExistence(timeout: 10), "Today's result isn't in This Week.")
         XCTAssertFalse(app.buttons["home.upcoming.401872945"].exists, "A result showed as a game to come.")
-
-        XCTAssertFalse(app.buttons["home.week.day.\(dayKey(Self.broncos))"].exists, "A day six days back is in the strip.")
         XCTAssertFalse(app.buttons["home.result.401872931"].exists, "A result six days back is in This Week.")
 
-        app.buttons["home.week.day.\(dayKey(Self.dolphins))"].tap()
-        XCTAssertTrue(app.buttons["home.upcoming.401872952"].waitForExistence(timeout: 5), "The next game isn't on its day.")
-        XCTAssertFalse(app.buttons["home.result.401872945"].exists, "The result stayed on the next game's day.")
+        XCTAssertTrue(app.buttons["home.upcoming.401872952"].exists, "The next game isn't in This Week with the result.")
+        XCTAssertFalse(app.buttons["home.upcoming.401872976"].exists, "A game two weeks on is in This Week.")
     }
 
     /// With no game this week, This Week is one line and the news is still
@@ -198,7 +207,7 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(row.isHittable, "The feed's first story never scrolled into view.")
 
         // The section shows at most five stories (H5); the rest wait
-        // behind More News at the page's foot, which shows them in place.
+        // behind More News beneath them, which shows them in place.
         let shownCount = app.buttons.matching(identifier: "home.news.row").count
         XCTAssertLessThanOrEqual(shownCount, 5, "Home's news showed more than five stories before More News.")
         let more = app.buttons["home.news.more"]
@@ -206,7 +215,7 @@ final class HomeUITests: XCTestCase {
         for _ in 0..<6 where !more.isHittable {
             app.swipeUp()
         }
-        XCTAssertTrue(more.isHittable, "No More News at the foot of the page.")
+        XCTAssertTrue(more.isHittable, "More News never scrolled into view.")
         more.tap()
         XCTAssertTrue(app.buttons["home.news.row"].firstMatch.waitForExistence(timeout: 5), "The feed ran out of stories.")
         XCTAssertGreaterThan(
@@ -215,10 +224,10 @@ final class HomeUITests: XCTestCase {
         )
     }
 
-    /// Around Your Leagues follows This Week, with a block for the Chiefs'
-    /// league and the Today | This Week picker in its header, which
-    /// switches the scope in place; the block is the NFL's whether its
-    /// board has answered or not.
+    /// Around Your Leagues is on the page, with the Chiefs' league and the
+    /// Today | This Week menu in its header, which switches the scope in
+    /// place; the league is the NFL's whether its board has answered or
+    /// not.
     @MainActor
     func testAroundYourLeaguesShows() throws {
         let app = launchWithFixtures(following: Self.chiefs, now: Self.midSeason)
@@ -229,21 +238,27 @@ final class HomeUITests: XCTestCase {
             app.swipeUp()
         }
         XCTAssertTrue(section.waitForExistence(timeout: 10), "No Around Your Leagues on Home.")
-        let block = element("home.leagues.league.football/nfl", in: app)
-        XCTAssertTrue(block.waitForExistence(timeout: 10), "No NFL block in Around Your Leagues.")
+        let league = element("home.leagues.league.football/nfl", in: app)
+        XCTAssertTrue(league.waitForExistence(timeout: 10), "No NFL in Around Your Leagues.")
 
         let scope = element("home.leagues.scope", in: app)
-        XCTAssertTrue(scope.waitForExistence(timeout: 5), "No Today | This Week picker in the section's header.")
-        let week = app.buttons["This Week"].firstMatch
-        for _ in 0..<3 where !week.isHittable {
+        XCTAssertTrue(scope.waitForExistence(timeout: 5), "No Today | This Week menu in the section's header.")
+        for _ in 0..<3 where !scope.isHittable {
             app.swipeUp()
         }
-        if week.isHittable {
+        if scope.isHittable {
+            scope.tap()
+            let week = app.buttons["This Week"].firstMatch
+            XCTAssertTrue(week.waitForExistence(timeout: 5), "The scope menu didn't open.")
             week.tap()
-            XCTAssertTrue(week.isSelected, "This Week didn't take.")
-            XCTAssertTrue(block.waitForExistence(timeout: 10), "The NFL block went with the scope.")
+            XCTAssertTrue(waitValue(of: scope, "This Week"), "This Week didn't take.")
+            XCTAssertTrue(league.waitForExistence(timeout: 10), "The NFL went with the scope.")
             // Back to Today, the default, for the tests after.
-            app.buttons["Today"].firstMatch.tap()
+            scope.tap()
+            let today = app.buttons["Today"].firstMatch
+            XCTAssertTrue(today.waitForExistence(timeout: 5), "The scope menu didn't open again.")
+            today.tap()
+            XCTAssertTrue(waitValue(of: scope, "Today"), "Today didn't take.")
         }
     }
 
@@ -421,16 +436,30 @@ final class HomeUITests: XCTestCase {
 
     // MARK: Helpers
 
-    /// `"2026-09-27"`: the day `seconds` falls on in the device's calendar,
-    /// which the app's strip keys its days by (`home.week.day.<key>`). The
-    /// tests run on the same device, so the two agree in any time zone.
-    private func dayKey(_ seconds: TimeInterval) -> String {
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: seconds))
-        func padded(_ value: Int?, _ width: Int) -> String {
-            let digits = String(value ?? 0)
-            return String(repeating: "0", count: max(0, width - digits.count)) + digits
-        }
-        return "\(padded(parts.year, 4))-\(padded(parts.month, 2))-\(padded(parts.day, 2))"
+    /// Waits for `element` to carry the selected trait.
+    @MainActor
+    private func waitSelected(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if element.exists, element.isSelected {
+                return true
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        } while Date() < deadline
+        return false
+    }
+
+    /// Waits for `element`'s accessibility value to read `value`.
+    @MainActor
+    private func waitValue(of element: XCUIElement, _ value: String, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if element.exists, element.value as? String == value {
+                return true
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        } while Date() < deadline
+        return false
     }
 
     /// Home's tab, by its identifier, or by its label on a launch whose bar

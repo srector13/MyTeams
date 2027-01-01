@@ -296,11 +296,11 @@ enum WidgetScheduleLoader {
         }
     }
 
-    /// The pixel size "My Day" reads crests at: its rows draw them at 28 pt,
-    /// and a large timeline holds up to twelve, so the stored 256 px
-    /// (`LogoStore.maxPixelSize`) would spend the widget's memory budget for
-    /// nothing.
-    static let dayCrestPixelSize = 84
+    /// The pixel size "My Day" reads crests at: its rows draw them at 24 pt
+    /// (`Theme.Layout.Crest.s`), and a large timeline holds up to twelve, so
+    /// the stored 256 px (`LogoStore.maxPixelSize`) would spend the widget's
+    /// memory budget for nothing.
+    static let dayCrestPixelSize = 72
 
     /// A "My Day" row with its crests: the favorite's and the opponent's, as
     /// `LogoStore` already holds them, downscaled. Nothing is downloaded;

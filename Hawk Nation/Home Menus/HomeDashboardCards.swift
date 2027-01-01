@@ -8,151 +8,150 @@
 
 import SwiftUI
 
-// The cards in Home's carousels (`HomeView`): a favorite's card in My
-// Teams, a day in This Week's strip, a favorite's slice of its standings,
-// and its top performer. Each nests in its section's card on the inset
-// surface (X-4), in the team page's language: the team colour with its
-// ink (G-3), crests cut out on it with nothing behind them
-// (`CutoutCrest`), the followed row on a faint band.
+// The pieces of Home's sections (`HomeView`), each one of the shared kit's
+// rows, tiles or cards filled from Home's model: a game's row in This
+// Week, a favorite's tile in My Teams, a league game's score card and its
+// row in the league's full list, a top performer's card, and a favorite's
+// slice of its standings. Opaque content on the page; no glass.
+
+/// A game Home opens a sheet for, and what it zooms from: the same game
+/// can be in the hero and This Week, each its own source.
+struct HomeGameSelection: Identifiable {
+    let entry: HomeGame
+    let sourceID: String
+
+    var id: String { sourceID }
+}
+
+// MARK: - This Week
+
+/// A favorite's game as a row of This Week: its day, the two teams away
+/// over home with their scores once there are some, and where it stands
+/// (`HomeFeed.agendaRow`). A button that opens the game's sheet, under the
+/// identifier of what it is: `home.upcoming.<id>`, `home.live.<id>` or
+/// `home.result.<id>`.
+struct HomeAgendaRow: View {
+    let entry: HomeGame
+    let content: HomeAgendaRowContent
+    /// Home's clock, which says whether the game's day is today.
+    let now: Date
+    let isLast: Bool
+    let spokenLabel: String
+    let action: @MainActor () -> Void
+
+    var body: some View {
+        let game = entry.game
+        let team = entry.team
+        let isToday = Calendar.autoupdatingCurrent.isDate(game.dateAsDate, inSameDayAs: now)
+        let favorite = MatchupLine(
+            name: team.shortName,
+            score: content.favoriteScore,
+            isEmphasized: content.favoriteEmphasized
+        )
+        let opponent = MatchupLine(
+            name: game.opponent.isEmpty ? "TBD" : game.opponent,
+            score: content.opponentScore,
+            isEmphasized: content.opponentEmphasized
+        )
+        let favoriteSide: MatchupSide = content.favoriteIsHome ? .home : .away
+        AgendaRow(
+            dayLabel: isToday ? "Today" : game.dateAsDate.formatted(.dateTime.weekday(.abbreviated)),
+            dayNumber: game.dateAsDate.formatted(.dateTime.day()),
+            isToday: isToday,
+            away: content.favoriteIsHome ? opponent : favorite,
+            home: content.favoriteIsHome ? favorite : opponent,
+            status: content.status,
+            statusDetail: content.statusDetail,
+            outcome: content.outcome,
+            isLive: content.kind == .live,
+            showsDivider: !isLast,
+            accessibilityLabel: spokenLabel,
+            identifier: content.kind.identifierPrefix + entry.id,
+            action: action
+        ) { side, size in
+            if side == favoriteSide {
+                TeamLogo(team: team, size: size)
+            } else {
+                HomeOpponentLogo(game: game, league: team.league, size: size)
+            }
+        }
+    }
+}
+
+/// This Week's rows while the favorites' seasons load: two rows' worth of
+/// placeholder.
+struct HomeAgendaPlaceholder: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<2, id: \.self) { index in
+                AgendaRow(
+                    dayLabel: "Day",
+                    dayNumber: "00",
+                    away: MatchupLine(name: "Away team"),
+                    home: MatchupLine(name: "Home team"),
+                    status: "0:00 PM",
+                    statusDetail: "TV",
+                    showsDivider: index == 0
+                ) { _, size in
+                    LoadingViewCircle()
+                        .frame(width: size, height: size)
+                }
+            }
+        }
+        .loadingPlaceholder()
+    }
+}
 
 // MARK: - My Teams
 
-/// A favorite's card in My Teams: over its colour, its crest, poll rank and
-/// short name, its record large, its standing and its last five results;
-/// beneath, on the inset surface, where its season is — the game under
-/// way, the next game, the last result — or, when the header already
-/// shows the season's state, what's next (H2: the status shows once).
-///
-/// Every card's coloured header is at least `headerMinHeight` tall and its
-/// foot one line, so the feet line up across a row (H2). The width is the
-/// row's: a share of the carousel on an iPhone, a grid column on an iPad
-/// (H10), the list's width at accessibility sizes.
-struct HomeTeamCard: View {
+/// A favorite's tile in My Teams: its crest and name, its record (or its
+/// season's state before it has one), its rank and place, and its last
+/// five results, or with none one line of where its season is. A button
+/// that opens the team's tab. A placeholder of itself while its season
+/// loads.
+struct HomeTeamTile: View {
     let summary: HomeTeamSummary
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    @ScaledMetric(relativeTo: .headline) private var crestSize: CGFloat = 32
-    /// The header's height with a record, a one-line standing and form
-    /// pills: the tallest it is outside accessibility sizes.
-    @ScaledMetric(relativeTo: .body) private var headerMinHeight: CGFloat = 136
-
-    private var team: TeamRef { summary.team }
-    private var fillsRow: Bool { dynamicTypeSize.isAccessibilitySize }
-    private var isLoading: Bool { summary.status == .loading }
-    private var fill: Color { Color(hexString: TeamColors.fillHex(for: team)) }
-    private var ink: Color { TeamColors.ink(on: team) }
+    let action: @MainActor () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            top
-            foot
-        }
-        // As tall as the row's tallest card, its header taking up the
-        // difference, so the feet line up.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Theme.Surface.insetCard)
-        // Nested in the section's card (X-4).
-        .clipShape(Theme.Radius.innerShape)
-        .contentShape(Theme.Radius.innerShape)
-    }
-
-    /// The team colour, with the crest, name, record, standing and form in
-    /// its ink (F2).
-    private var top: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: Theme.Spacing.s) {
-                CutoutCrest(team: team, size: crestSize, onHex: TeamColors.fillHex(for: team))
-                if let badge = PollRanks.badge(rank: summary.pollRank) {
-                    Text(badge)
-                        .font(.subheadline.weight(.heavy))
-                        .monospacedDigit()
-                }
-                Text(team.shortName)
-                    .font(Theme.Typography.cardTitle)
-                    .lineLimit(fillsRow ? nil : 1)
-                    .minimumScaleFactor(0.8)
-            }
-
-            figures
-        }
-        .foregroundStyle(ink)
-        .padding(Theme.Spacing.m)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: fillsRow ? nil : headerMinHeight,
-            maxHeight: .infinity,
-            alignment: .topLeading
-        )
-        .background(fill)
-    }
-
-    /// The record, standing and form; placeholders while the season loads
-    /// (D-7).
-    @ViewBuilder
-    private var figures: some View {
+        let team = summary.team
         let header = summary.header
-        let content = VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            // No record yet (a season not started): the season's state
-            // in the figure's place, not a dash; the foot then says
-            // what's next rather than repeating it.
-            Text(header.record ?? (isLoading ? "0-0" : summary.headerStatusText))
-                .font(header.record == nil && !isLoading ? Theme.Typography.cardTitle : Theme.Typography.statFigure)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-
-            if let standing = header.standing {
-                Text(standing)
-                    .font(Theme.Typography.footnote.weight(.semibold))
-                    .lineLimit(fillsRow ? nil : 1)
-                    .minimumScaleFactor(0.75)
-            } else if isLoading {
-                Text("1st in Conference")
-                    .font(Theme.Typography.footnote.weight(.semibold))
-            }
-
-            if !header.form.isEmpty {
-                // Solid pills on the team colour (F4, H7).
-                HStack(spacing: 3) {
-                    ForEach(Array(header.form.enumerated()), id: \.offset) { _, outcome in
-                        FormCapsule(outcome: outcome, ink: ink, fill: fill)
-                    }
-                }
+        let tile = TeamTile(
+            name: team.shortName,
+            fillHex: TeamColors.fillHex(for: team),
+            figure: header.record ?? summary.headerStatusText,
+            detail: summary.standingLine,
+            accessibilityLabel: summary.accessibilityLabel,
+            identifier: "home.myTeams.\(team.id)",
+            action: action
+        ) { size, colors in
+            CutoutCrest(team: team, size: size, onHex: colors.fillHex)
+        } foot: { colors in
+            if header.form.isEmpty {
+                TeamTileFootnote(text: summary.footText)
+            } else {
+                FormDots(
+                    outcomes: header.form,
+                    ink: colors.ink,
+                    fill: colors.fill,
+                    accessibilityLabel: header.formAccessibilityLabel ?? ""
+                )
             }
         }
-        if isLoading {
-            content
+        .accessibilityHint("Opens the team's page.")
+        if summary.status == .loading {
+            tile
                 .redacted(reason: .placeholder)
                 .placeholderPulse()
         } else {
-            content
-        }
-    }
-
-    /// Where the season is, or what's next, in the metadata grey on the
-    /// inset surface (F1). One line in a row of cards, so the feet match.
-    @ViewBuilder
-    private var foot: some View {
-        let status = Label(summary.footText, systemImage: summary.status.systemImage)
-            .font(Theme.Typography.caption.weight(.medium))
-            .foregroundStyle(Theme.Palette.metadata)
-            .lineLimit(fillsRow ? nil : 1)
-            .minimumScaleFactor(0.85)
-            .padding(Theme.Spacing.m)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        if isLoading {
-            status
-                .redacted(reason: .placeholder)
-                .placeholderPulse()
-        } else {
-            status
+            tile
         }
     }
 }
 
 extension HomeTeamSummary {
     /// "Chiefs, ranked number 7, record 4 and 0, 1st in AFC West, last 5:
-    /// won, won, lost, won, won, Next vs Chargers · Sun 3:25 PM": the card
+    /// won, won, lost, won, won, Next vs Chargers · Sun 3:25 PM": the tile
     /// read as one line, its record's dashes spoken.
     var accessibilityLabel: String {
         var parts = [team.shortName]
@@ -179,123 +178,361 @@ extension HomeTeamSummary {
     }
 }
 
-// MARK: - This Week
+// MARK: - Around Your Leagues
 
-/// A day in This Week's strip: its weekday (or "Today") over its date, and
-/// a dot in each game's team colour beneath. The day picked is ringed and
-/// washed in the accent; the date's figure is bold on today. At least 44 pt
-/// in each direction (T-1).
-struct HomeWeekDayButton: View {
-    let day: HomeWeekDay
-    let isToday: Bool
-    let isSelected: Bool
+/// A league game on its league's rail: the two teams away over home with
+/// their scores, the side ahead or the winner picked out, and where it
+/// stands on one line. A button that opens the game's sheet.
+struct HomeLeagueScoreCard: View {
+    let entry: HomeLeagueGame
+    let now: Date
     let action: @MainActor () -> Void
 
-    @ScaledMetric(relativeTo: .body) private var minWidth: CGFloat = 48
-    @ScaledMetric(relativeTo: .caption2) private var dotSize: CGFloat = 6
-
-    /// The most dots a day draws; a busier day still says its count to
-    /// VoiceOver.
-    static let maxDots = 4
-
     var body: some View {
-        Button {
-            action()
-        } label: {
-            VStack(spacing: 2) {
-                Text(isToday ? "Today" : day.date.formatted(.dateTime.weekday(.abbreviated)))
-                    .font(.caption2.weight(.semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(isSelected || isToday ? Color.primary : Theme.Palette.metadata)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Text(day.date.formatted(.dateTime.day()))
-                    .font(.headline.weight(isToday || isSelected ? .heavy : .regular))
-                    .monospacedDigit()
-                dots
-            }
-            .padding(.horizontal, Theme.Spacing.s)
-            .padding(.vertical, Theme.Spacing.s)
-            .frame(minWidth: minWidth, minHeight: 44)
-            .background { background }
-            .contentShape(Capsule())
+        ScoreCard(
+            away: MatchupLine(
+                name: entry.awayTeam.shortName,
+                score: entry.shownScore(entry.away),
+                isEmphasized: entry.isEmphasized(entry.away)
+            ),
+            home: MatchupLine(
+                name: entry.homeTeam.shortName,
+                score: entry.shownScore(entry.home),
+                isEmphasized: entry.isEmphasized(entry.home)
+            ),
+            status: HomeFeed.leagueCardStatus(of: entry, now: now),
+            isLive: entry.phase == .live,
+            accessibilityLabel: entry.accessibilityLabel(now: now),
+            identifier: "home.leagues.game.\(entry.id)",
+            action: action
+        ) { side, size in
+            TeamLogo(team: side == .away ? entry.awayTeam : entry.homeTeam, size: size)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(spokenLabel)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint("Opens the game.")
     }
+}
 
-    /// One dot per game, up to `maxDots`; a quiet day keeps the row's
-    /// height with nothing in it.
-    private var dots: some View {
-        HStack(spacing: 2) {
-            ForEach(Array(day.games.prefix(Self.maxDots))) { entry in
-                // The team's accent, which reads on the inset surface in
-                // light and dark (F3).
-                Circle()
-                    .fill(TeamColors.accent(for: entry.team))
-                    .overlay {
-                        Circle()
-                            .strokeBorder(Color.primary.opacity(0.25), lineWidth: 0.5)
-                    }
-                    .frame(width: dotSize, height: dotSize)
-            }
+/// A league's rail while its board loads: a score card's size, in
+/// placeholder.
+struct HomeLeagueScoreCardPlaceholder: View {
+    var body: some View {
+        ScoreCard(
+            away: MatchupLine(name: "Away team", score: "00"),
+            home: MatchupLine(name: "Home team", score: "00"),
+            status: "Loading"
+        ) { _, size in
+            LoadingViewCircle()
+                .frame(width: size, height: size)
         }
-        .frame(height: dotSize)
+        .redacted(reason: .placeholder)
+        .placeholderPulse()
         .accessibilityHidden(true)
     }
+}
 
-    @ViewBuilder
-    private var background: some View {
-        if isSelected {
-            // The app's tint, the reader's brand theme's accent.
-            ZStack {
-                Capsule()
-                    .fill(.tint)
-                    .opacity(0.18)
-                Capsule()
-                    .strokeBorder(.tint, lineWidth: 1.5)
+/// A league game in its league's full list: the away side over the home
+/// side, each its crest, poll rank (college), short name and score, the
+/// side ahead or the winner picked out; and where the game stands in one
+/// column at the trailing end — "Live" by the dot over its stage, its
+/// start over the broadcast, "Final" over its day — so the scores line up
+/// down the list. A favorite's game has a bar in the team's accent at its
+/// leading edge and the star beside its name. At accessibility sizes the
+/// status goes beneath the teams.
+///
+/// One element to VoiceOver: the button around it carries the game's
+/// label (`HomeLeagueGame.accessibilityLabel(now:)`).
+struct HomeLeagueGameRow: View {
+    let entry: HomeLeagueGame
+    let now: Date
+    var showsDivider = true
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    @ScaledMetric(relativeTo: .subheadline) private var crestSize: CGFloat = Theme.Layout.Crest.s
+    @ScaledMetric(relativeTo: .subheadline) private var statusWidth: CGFloat = 96
+
+    private var stacksStatus: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    var body: some View {
+        let status = HomeFeed.leagueStatus(of: entry, now: now)
+        let layout = stacksStatus
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Grid.x1))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Grid.x2))
+        layout {
+            VStack(alignment: .leading, spacing: Theme.Grid.half) {
+                sideLine(entry.away, team: entry.awayTeam)
+                sideLine(entry.home, team: entry.homeTeam)
             }
-        } else {
-            Capsule()
-                .fill(Theme.Surface.insetCard)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            statusView(status)
+        }
+        .padding(.vertical, Theme.Grid.x1)
+        .padding(.leading, entry.favorite == nil ? 0 : Theme.Grid.x1)
+        .frame(maxWidth: .infinity, minHeight: Theme.Layout.Row.matchup, alignment: .leading)
+        .background(alignment: .leading) {
+            if let favorite = entry.favorite {
+                Capsule()
+                    .fill(TeamColors.accent(for: favorite))
+                    .frame(width: Theme.Grid.half)
+                    .padding(.vertical, Theme.Grid.x1)
+            }
+        }
+        .contentShape(.rect)
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                Divider()
+            }
         }
     }
 
-    /// "Saturday, September 26, today, 2 games".
-    private var spokenLabel: String {
-        var parts = [day.date.formatted(.dateTime.weekday(.wide).month(.wide).day())]
-        if isToday {
-            parts.append("today")
+    /// One side: crest, rank, name and score.
+    private func sideLine(_ competitor: ScoreboardCompetitor, team: TeamRef) -> some View {
+        let score = entry.shownScore(competitor)
+        let isEmphasized = entry.isEmphasized(competitor)
+        // Once there are scores, the side not picked out steps back.
+        let ink: Color = isEmphasized || score == nil ? Color.primary : Theme.Palette.metadata
+        return HStack(spacing: Theme.Grid.x1) {
+            TeamLogo(team: team, size: crestSize)
+            if let badge = PollRanks.badge(rank: entry.rank(of: competitor)) {
+                Text(badge)
+                    .font(Theme.Typography.pill)
+                    .foregroundStyle(Theme.Palette.metadata)
+            }
+            Text(team.shortName)
+                .font(isEmphasized ? Theme.Typography.rowEmphasized : Theme.Typography.row)
+                .foregroundStyle(ink)
+                .lineLimit(stacksStatus ? nil : 1)
+            if entry.isFavorite(competitor) {
+                FollowedMarker()
+            }
+            Spacer(minLength: Theme.Grid.x1)
+            if let score {
+                Text(score)
+                    .font(isEmphasized ? Theme.Typography.rowFigureLeading : Theme.Typography.rowFigureTrailing)
+                    .foregroundStyle(ink)
+            }
         }
-        switch day.games.count {
-        case 0: parts.append("no games")
-        case 1: parts.append("1 game")
-        default: parts.append("\(day.games.count) games")
+    }
+
+    /// Where the game stands: the line, the live dot before it, and the
+    /// detail beneath in the metadata grey.
+    private func statusView(_ status: HomeLeagueStatus) -> some View {
+        VStack(alignment: stacksStatus ? .leading : .trailing, spacing: 0) {
+            HStack(spacing: Theme.Grid.half) {
+                if status.isLive {
+                    // The word says it too: never colour alone.
+                    LiveDot()
+                }
+                Text(status.primary)
+                    .font(Theme.Typography.rowEmphasized)
+                    .foregroundStyle(Color.primary)
+            }
+            if let detail = status.detail {
+                Text(status.isLive ? HomeFeed.shortStage(detail) : detail)
+                    .font(Theme.Typography.metadata)
+                    .foregroundStyle(Theme.Palette.metadata)
+            }
         }
-        return parts.joined(separator: ", ")
+        .monospacedDigit()
+        .multilineTextAlignment(stacksStatus ? .leading : .trailing)
+        .lineLimit(stacksStatus ? nil : 1)
+        .frame(width: stacksStatus ? nil : statusWidth, alignment: stacksStatus ? .leading : .trailing)
+    }
+}
+
+/// Every game on a league's board for the scope, as a sheet: what a rail's
+/// "All 11" opens. One card of rows, live first, then to come, then
+/// results, each opening its game's sheet over this one. Reads the model,
+/// so the scores stay current while it's up.
+struct HomeLeagueGamesSheet: View {
+    let league: LeagueID
+    let model: HomeViewModel
+
+    @State private var selectedGame: HomeGameSelection?
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Namespace private var rowZoom
+
+    private var games: [HomeLeagueGame] {
+        model.leagueBlocks.first { $0.league == league }?.games ?? []
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(.vertical) {
+                list(games)
+                    .padding(Theme.Layout.screenMargin(sizeClass))
+                    .readableContentWidth()
+            }
+            .themeAmbientPage()
+            .navigationTitle(league.descriptor.displayName)
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SheetCloseButton()
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .accessibilityIdentifier("home.leagues.list.close")
+                }
+                // The button draws its own glass circle.
+                .sharedBackgroundVisibility(.hidden)
+            }
+            .sheet(item: $selectedGame) { selection in
+                GameDetailView(game: selection.entry.game, team: selection.entry.team)
+                    .zoomTransition(sourceID: selection.sourceID, in: rowZoom)
+            }
+        }
+        // Full height: a league's day can run to a dozen games.
+        .presentationDetents([.large])
+    }
+
+    /// The games under a label for each kind the league has, most pressing
+    /// first, as the board's order already is: "Live", "Upcoming", "Final".
+    private func list(_ games: [HomeLeagueGame]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(games.enumerated()), id: \.element.id) { index, entry in
+                if index == 0 || games[index - 1].phase != entry.phase {
+                    Text(Self.label(for: entry.phase))
+                        .eyebrowStyle()
+                        .foregroundStyle(Theme.Palette.metadata)
+                        .frame(minHeight: Theme.Layout.Row.dense, alignment: .bottomLeading)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                row(entry, isLast: index == games.count - 1 || games[index + 1].phase != entry.phase)
+            }
+            if games.isEmpty {
+                Text("No games to show.")
+                    .font(Theme.Typography.summary)
+                    .foregroundStyle(Theme.Palette.metadata)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Layout.Row.single, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, Theme.Layout.cardPadding)
+        .padding(.vertical, Theme.Grid.x1)
+        .contentCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.leagues.list.\(league.path)")
+    }
+
+    private static func label(for phase: HomeLeagueGame.Phase) -> String {
+        switch phase {
+        case .live: "Live"
+        case .upcoming: "Upcoming"
+        case .final: "Final"
+        }
+    }
+
+    private func row(_ entry: HomeLeagueGame, isLast: Bool) -> some View {
+        let sourceID = "leagues.all|\(entry.id)"
+        return Button {
+            selectedGame = HomeGameSelection(entry: model.sheetEntry(for: entry), sourceID: sourceID)
+        } label: {
+            HomeLeagueGameRow(entry: entry, now: model.now, showsDivider: !isLast)
+        }
+        .buttonStyle(.plain)
+        .zoomSource(id: sourceID, in: rowZoom)
+        .accessibilityLabel(entry.accessibilityLabel(now: model.now))
+        .accessibilityHint("Opens the game.")
+        .accessibilityIdentifier("home.leagues.list.game.\(entry.id)")
+    }
+}
+
+// MARK: - Top performers
+
+/// A favorite's top performer: the leader's headshot, found as a roster's
+/// is, on a faint field of the team's colour with the team's crest in its
+/// corner, then the figure, the stat and the name. A button that opens the
+/// player's sheet on the favorite's page.
+struct HomePerformerCard: View {
+    let performer: HomePerformer
+    /// The row's full width, at accessibility sizes.
+    var fillsWidth = false
+    let action: @MainActor () -> Void
+
+    var body: some View {
+        let team = performer.team
+        let leader = performer.row.leader
+        PerformerCard(
+            figure: performer.row.value,
+            label: performer.board.label,
+            name: leader.shortName.isEmpty ? leader.name : leader.shortName,
+            fillHex: TeamColors.fillHex(for: team),
+            alternateHex: team.alternateColorHex.isEmpty ? nil : team.alternateColorHex,
+            fillsWidth: fillsWidth,
+            accessibilityLabel: performer.accessibilityLabel,
+            identifier: "home.performers.\(team.id)",
+            action: action
+        ) { _ in
+            AthleteHeadshot(
+                // No headshot in the feed counts as ESPN's silhouette, as
+                // on a roster, so the other sources are asked.
+                photo: leader.headshotURL.isEmpty ? missingHeadshot : leader.headshotURL,
+                espnID: leader.athleteID,
+                league: team.league,
+                name: leader.name,
+                number: leader.jersey,
+                team: team,
+                showsProgress: false
+            ) {
+                Image("blank")
+                    .resizable()
+            }
+            .aspectRatio(contentMode: .fill)
+        } crest: { size in
+            TeamLogo(team: team, size: size)
+        }
+        .accessibilityHint("Shows the player.")
+    }
+}
+
+extension HomePerformer {
+    /// "Chiefs: Patrick Mahomes, 1,234 passing yards".
+    var accessibilityLabel: String {
+        let name = row.leader.name.isEmpty ? row.leader.shortName : row.leader.name
+        return "\(team.shortName): \(name), \(row.value) \(board.title)"
+    }
+}
+
+/// A performer's card while the leaders load: its size, in placeholder.
+struct HomePerformerCardPlaceholder: View {
+    /// A neutral grey for the field behind the headshot.
+    private static let fieldHex = "8E8E93"
+
+    var body: some View {
+        PerformerCard(
+            figure: "00.0",
+            label: "STAT",
+            name: "Player",
+            fillHex: Self.fieldHex
+        ) { _ in
+            LoadingViewCircle()
+        } crest: { _ in
+            EmptyView()
+        }
+        .redacted(reason: .placeholder)
+        .placeholderPulse()
+        .accessibilityHidden(true)
     }
 }
 
 // MARK: - Standings
 
-/// A favorite's slice of its table: the table's name beside its crest,
-/// then its row and the rows either side — rank, crest, name, record, and
-/// the points (soccer) or the streak — the favorite's on one continuous
-/// band of its colour, as a team page's standings pick it out (T-7).
-///
-/// As wide as its row gives it: a share of the carousel on an iPhone, the
-/// column on an iPad.
+/// A favorite's slice of its table, as a card of its own: the table's name
+/// beside the team's crest, then its row and the rows either side — rank,
+/// crest, name, record, and the points (soccer) or the streak — the
+/// favorite's on one continuous band of its colour, as a team page's
+/// standings pick it out.
 struct HomeStandingsCard: View {
     let slice: HomeStandingsSlice
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @ScaledMetric(relativeTo: .footnote) private var crestSize: CGFloat = 18
-    @ScaledMetric(relativeTo: .footnote) private var rankWidth: CGFloat = 22
-    @ScaledMetric(relativeTo: .footnote) private var recordWidth: CGFloat = 48
-    @ScaledMetric(relativeTo: .footnote) private var lastWidth: CGFloat = 36
+    @ScaledMetric(relativeTo: .subheadline) private var titleCrestSize: CGFloat = Theme.Layout.Crest.s
+    @ScaledMetric(relativeTo: .subheadline) private var crestSize: CGFloat = Theme.Layout.Crest.xs
+    @ScaledMetric(relativeTo: .subheadline) private var rankWidth: CGFloat = 24
+    @ScaledMetric(relativeTo: .subheadline) private var recordWidth: CGFloat = 56
+    @ScaledMetric(relativeTo: .subheadline) private var lastWidth: CGFloat = 40
 
     private var fillsRow: Bool { dynamicTypeSize.isAccessibilitySize }
 
@@ -316,34 +553,34 @@ struct HomeStandingsCard: View {
 
     var body: some View {
         let column = lastColumn
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            HStack(spacing: Theme.Spacing.s) {
-                // On the inset surface: the crest as the rows draw theirs,
-                // outlined in Dark Mode only where it would sink into the
-                // card (`crestOutlineRule`).
-                TeamLogo(team: slice.team, size: crestSize + 6)
+        VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+            HStack(spacing: Theme.Grid.x1) {
+                // On the card: the crest as the rows draw theirs, outlined
+                // in Dark Mode only where it would sink into the card.
+                TeamLogo(team: slice.team, size: titleCrestSize)
                 Text(slice.title)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(Theme.Palette.metadata)
+                    .font(Theme.Typography.groupLabel)
+                    .foregroundStyle(Color.primary)
                     .lineLimit(fillsRow ? nil : 1)
             }
+            .frame(minHeight: Theme.Layout.Row.dense)
 
-            VStack(spacing: 2) {
+            VStack(spacing: 0) {
                 heading(column)
                 ForEach(slice.rows) { row in
                     rowView(row, lastColumn: column)
                 }
             }
         }
-        .padding(Theme.Spacing.m)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.Surface.insetCard, in: Theme.Radius.innerShape)
-        .contentShape(Theme.Radius.innerShape)
+        .padding(Theme.Layout.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .contentCard()
+        .contentShape(Theme.Radius.cardShape)
     }
 
     /// The columns' headings, silent to VoiceOver: each row says its own.
     private func heading(_ lastColumn: LastColumn?) -> some View {
-        HStack(spacing: Theme.Spacing.s) {
+        HStack(spacing: Theme.Grid.x1) {
             Text("#")
                 .frame(minWidth: rankWidth, alignment: .trailing)
             Text("Team")
@@ -355,18 +592,19 @@ struct HomeStandingsCard: View {
                     .frame(minWidth: lastWidth, alignment: .trailing)
             }
         }
-        .font(Theme.Typography.statLabel)
+        .font(Theme.Typography.label)
         .foregroundStyle(Theme.Palette.metadata)
-        .padding(.horizontal, Theme.Spacing.xs)
+        .padding(.horizontal, Theme.Grid.x1)
+        .frame(minHeight: Theme.Layout.Row.dense)
         .accessibilityHidden(true)
     }
 
     private func rowView(_ row: HomeStandingsSlice.Row, lastColumn: LastColumn?) -> some View {
-        HStack(spacing: Theme.Spacing.s) {
+        HStack(spacing: Theme.Grid.x1) {
             Text("\(row.rank)")
                 .foregroundStyle(row.isFollowed ? Color.primary : Theme.Palette.metadata)
                 .frame(minWidth: rankWidth, alignment: .trailing)
-            HStack(spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Grid.half) {
                 TeamLogo(team: crestTeam(for: row.entry), size: crestSize)
                 Text(name(of: row.entry))
                     .lineLimit(1)
@@ -386,17 +624,15 @@ struct HomeStandingsCard: View {
                     .frame(minWidth: lastWidth, alignment: .trailing)
             }
         }
-        .font(.footnote)
-        .fontWeight(row.isFollowed ? .bold : .regular)
-        .padding(.vertical, Theme.Spacing.xs)
-        .padding(.horizontal, Theme.Spacing.xs)
+        .font(row.isFollowed ? Theme.Typography.rowEmphasized : Theme.Typography.row)
+        .padding(.horizontal, Theme.Grid.x1)
+        .frame(minHeight: Theme.Layout.Row.dense)
         // One band behind the whole row: a stack's background spans its
         // columns, where a grid's broke into one per cell.
         .background {
             if row.isFollowed {
-                RoundedRectangle(cornerRadius: Theme.Spacing.xs, style: .continuous)
-                    // The team's accent, so the band shows on a dark card
-                    // too (F3).
+                // The team's accent, so the band shows on a dark card too.
+                Theme.Radius.smallShape
                     .fill(TeamColors.accent(for: slice.team).opacity(Theme.selectionWashOpacity(contrast: contrast)))
             }
         }
@@ -462,224 +698,24 @@ extension HomeStandingsSlice {
     }
 }
 
-/// A slice's placeholder while the standings load (X-6): its size, in
-/// skeleton blocks.
+/// A slice's placeholder while the standings load: its size, in skeleton
+/// blocks.
 struct HomeStandingsCardPlaceholder: View {
-    @ScaledMetric(relativeTo: .footnote) private var cardWidth: CGFloat = 264
-    @ScaledMetric(relativeTo: .footnote) private var lineHeight: CGFloat = 12
+    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 16
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        VStack(alignment: .leading, spacing: Theme.Grid.x2) {
             LoadingView()
-                .frame(width: 120, height: lineHeight)
+                .frame(width: 128, height: lineHeight)
             ForEach(0..<4, id: \.self) { _ in
                 LoadingView()
                     .frame(height: lineHeight)
             }
         }
-        .padding(Theme.Spacing.m)
-        .frame(width: cardWidth, alignment: .leading)
-        .background(Theme.Surface.insetCard, in: Theme.Radius.innerShape)
+        .padding(Theme.Layout.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentCard()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Loading"))
-    }
-}
-
-// MARK: - Top performers
-
-/// A favorite's top performer: the team page's leader card
-/// (`TeamLeaderCard`), its headshot found as a roster's is, with the
-/// favorite's crest in its corner, nothing behind it, to say whose leader
-/// it is.
-struct HomePerformerCard: View {
-    let performer: HomePerformer
-
-    @ScaledMetric(relativeTo: .body) private var crestSize: CGFloat = 20
-
-    var body: some View {
-        TeamLeaderCard(
-            board: performer.board,
-            row: performer.row,
-            // The accent bar in the team's accent, visible on a dark card
-            // (F3).
-            teamColor: TeamColors.accent(for: performer.team),
-            team: performer.team
-        )
-        .overlay(alignment: .topLeading) {
-            // On the inset surface: outlined in Dark Mode only where it
-            // would sink into the card (`crestOutlineRule`).
-            TeamLogo(team: performer.team, size: crestSize)
-                .padding(Theme.Spacing.s)
-        }
-        .contentShape(Theme.Radius.innerShape)
-    }
-}
-
-extension HomePerformer {
-    /// "Chiefs: Patrick Mahomes, 1,234 passing yards".
-    var accessibilityLabel: String {
-        let name = row.leader.name.isEmpty ? row.leader.shortName : row.leader.name
-        return "\(team.shortName): \(name), \(row.value) \(board.title)"
-    }
-}
-
-// MARK: - Around Your Leagues
-
-/// A league block's heading in Around Your Leagues: its sport's symbol and
-/// the league's name, "Premier League", "NFL", "NCAA Football".
-struct HomeLeagueBlockHeader: View {
-    let league: LeagueID
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: TeamColors.symbolName(for: league.descriptor.kind))
-                .foregroundStyle(Theme.Palette.metadata)
-                .accessibilityHidden(true)
-            Text(league.descriptor.displayName)
-                .font(.subheadline.bold())
-                .foregroundStyle(Color.primary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// A game in one of Around Your Leagues' blocks, compact: the away side
-/// over the home side, each its crest, poll rank (college), short name and
-/// score, the winner's bold; and where the game stands at the trailing
-/// end — "Live" by a red dot over its stage, its start over the
-/// broadcast, "Final" over its day. A favorite's game (with Include My
-/// Teams' Games on) has a bar in the team's accent at its leading edge and
-/// the star beside its name (F3, T-7). At accessibility sizes the status
-/// goes beneath the teams.
-///
-/// One element to VoiceOver: the button around it carries the game's
-/// label (`HomeLeagueGame.accessibilityLabel(now:)`).
-struct HomeLeagueGameRow: View {
-    let entry: HomeLeagueGame
-    let now: Date
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    @ScaledMetric(relativeTo: .subheadline) private var crestSize: CGFloat = 22
-    @ScaledMetric(relativeTo: .caption) private var statusWidth: CGFloat = 92
-    @ScaledMetric(relativeTo: .caption2) private var dotSize: CGFloat = 6
-
-    private var stacksStatus: Bool { dynamicTypeSize.isAccessibilitySize }
-
-    var body: some View {
-        let status = HomeFeed.leagueStatus(of: entry, now: now)
-        let layout = stacksStatus
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Spacing.m))
-        layout {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                sideLine(entry.away, team: entry.awayTeam)
-                sideLine(entry.home, team: entry.homeTeam)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            statusView(status)
-        }
-        .padding(.vertical, Theme.Spacing.s)
-        .padding(.leading, Theme.Spacing.s)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(alignment: .leading) {
-            if let favorite = entry.favorite {
-                Capsule()
-                    .fill(TeamColors.accent(for: favorite))
-                    .frame(width: 3)
-                    .padding(.vertical, Theme.Spacing.s)
-            }
-        }
-        .contentShape(.rect)
-    }
-
-    /// One side: crest, rank, name and score.
-    private func sideLine(_ competitor: ScoreboardCompetitor, team: TeamRef) -> some View {
-        let isWinner = entry.isWinner(competitor)
-        return HStack(spacing: Theme.Spacing.s) {
-            // On the inset surface, as the standings rows draw theirs.
-            TeamLogo(team: team, size: crestSize)
-            if let badge = PollRanks.badge(rank: entry.rank(of: competitor)) {
-                Text(badge)
-                    .font(.caption2.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Palette.metadata)
-            }
-            Text(team.shortName)
-                .font(.subheadline)
-                .fontWeight(isWinner ? .bold : .regular)
-                .foregroundStyle(Color.primary)
-                .lineLimit(stacksStatus ? nil : 1)
-            if entry.isFavorite(competitor) {
-                FollowedMarker()
-            }
-            Spacer(minLength: Theme.Spacing.s)
-            if let score = entry.shownScore(competitor) {
-                Text(score)
-                    .font(.subheadline)
-                    .fontWeight(isWinner ? .bold : .regular)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.primary)
-            }
-        }
-    }
-
-    /// Where the game stands: the line, the live dot beside it, and the
-    /// detail beneath in the metadata grey (F1).
-    private func statusView(_ status: HomeLeagueStatus) -> some View {
-        VStack(alignment: stacksStatus ? .leading : .trailing, spacing: 2) {
-            HStack(spacing: Theme.Spacing.xs) {
-                if status.isLive {
-                    // The word says it too: never colour alone (G-4).
-                    Circle()
-                        .fill(.red)
-                        .frame(width: dotSize, height: dotSize)
-                        .accessibilityHidden(true)
-                }
-                Text(status.primary)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(status.isLive ? Color.primary : Theme.Palette.metadata)
-            }
-            if let detail = status.detail {
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(Theme.Palette.metadata)
-            }
-        }
-        .monospacedDigit()
-        .multilineTextAlignment(stacksStatus ? .leading : .trailing)
-        .lineLimit(stacksStatus ? nil : 2)
-        .frame(minWidth: stacksStatus ? nil : statusWidth, alignment: stacksStatus ? .leading : .trailing)
-    }
-}
-
-/// A league game's row while its board loads (X-6): two crests and names
-/// and a status, in skeleton blocks, the row's height.
-struct HomeLeagueGameRowPlaceholder: View {
-    @ScaledMetric(relativeTo: .subheadline) private var crestSize: CGFloat = 22
-    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 12
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                ForEach(0..<2, id: \.self) { _ in
-                    HStack(spacing: Theme.Spacing.s) {
-                        LoadingViewCircle()
-                            .frame(width: crestSize, height: crestSize)
-                        LoadingView()
-                            .frame(width: 96, height: lineHeight)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            LoadingView()
-                .frame(width: 56, height: lineHeight)
-        }
-        .padding(.vertical, Theme.Spacing.s)
-        .padding(.leading, Theme.Spacing.s)
-        .accessibilityHidden(true)
     }
 }

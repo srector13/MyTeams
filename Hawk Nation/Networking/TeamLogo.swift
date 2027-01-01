@@ -320,3 +320,166 @@ enum TeamColors {
         }
     }
 }
+
+// MARK: - OKLCH
+
+/// Perceptual colour arithmetic for the hero and ambient light: a team
+/// colour is darkened, lifted or drained of chroma in OKLCH, where a step
+/// in lightness looks the same on a red as on a navy and the hue holds
+/// still. Pure, like the rest of `TeamColors`, and shared with the widget.
+extension TeamColors {
+    /// A colour in OKLCH: lightness 0 (black) to 1 (white), chroma from 0
+    /// (grey) to about 0.37, and hue in degrees, 0 up to 360.
+    struct OKLCH: Equatable, Sendable {
+        var lightness: Double
+        var chroma: Double
+        var hue: Double
+
+        init(lightness: Double, chroma: Double, hue: Double) {
+            self.lightness = lightness
+            self.chroma = chroma
+            self.hue = hue
+        }
+    }
+
+    /// Below this chroma a colour is a grey, and its hue means nothing.
+    static let minimumHueChroma = 0.02
+
+    /// The widest OKLCH hue gap two colours can have and still be blended
+    /// into each other; further apart, the blend passes through a third
+    /// hue (a red into a blue goes purple).
+    static let maximumBlendHueGap = 60.0
+
+    /// A hex colour's red, green and blue as linear light, 0 to 1 each.
+    private static func linearChannels(hex: String) -> [Double]? {
+        let digits = hex.trimmingCharacters(in: .whitespacesAndNewlines).trimmingPrefix("#")
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        let encoded: [Double] = [
+            Double((value >> 16) & 0xFF) / 255,
+            Double((value >> 8) & 0xFF) / 255,
+            Double(value & 0xFF) / 255,
+        ]
+        return encoded.map { channel in
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+    }
+
+    /// Linear light, clipped to what sRGB can show, as two hex digits.
+    private static func hexDigits(linear channel: Double) -> String {
+        let clipped = min(max(channel, 0), 1)
+        let encoded = clipped <= 0.0031308 ? 12.92 * clipped : 1.055 * pow(clipped, 1 / 2.4) - 0.055
+        return String(format: "%02X", Int((encoded * 255).rounded()))
+    }
+
+    /// `hex` in OKLCH, or `nil` for anything that is not six hex digits.
+    static func oklch(hex: String) -> OKLCH? {
+        guard let rgb = linearChannels(hex: hex) else { return nil }
+        let l = cbrt(0.4122214708 * rgb[0] + 0.5363325363 * rgb[1] + 0.0514459929 * rgb[2])
+        let m = cbrt(0.2119034982 * rgb[0] + 0.6806995451 * rgb[1] + 0.1073969566 * rgb[2])
+        let s = cbrt(0.0883024619 * rgb[0] + 0.2817188376 * rgb[1] + 0.6299787005 * rgb[2])
+        let lightness = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+        let a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+        let b = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+        let degrees = atan2(b, a) * 180 / Double.pi
+        return OKLCH(
+            lightness: lightness,
+            chroma: (a * a + b * b).squareRoot(),
+            hue: degrees < 0 ? degrees + 360 : degrees
+        )
+    }
+
+    /// `color` as six hex digits. A colour outside sRGB is clipped channel
+    /// by channel, so a very light or very vivid request comes back paler
+    /// than asked rather than failing; no lightness at all is black and
+    /// full lightness white, whatever the chroma asked for.
+    static func hex(_ color: OKLCH) -> String {
+        if color.lightness <= 0 { return "000000" }
+        if color.lightness >= 1 { return "FFFFFF" }
+        let radians = color.hue * Double.pi / 180
+        let a = color.chroma * cos(radians)
+        let b = color.chroma * sin(radians)
+        let l = pow(color.lightness + 0.3963377774 * a + 0.2158037573 * b, 3)
+        let m = pow(color.lightness - 0.1055613458 * a - 0.0638541728 * b, 3)
+        let s = pow(color.lightness - 0.0894841775 * a - 1.2914855480 * b, 3)
+        let red = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+        let green = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+        let blue = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+        return hexDigits(linear: red) + hexDigits(linear: green) + hexDigits(linear: blue)
+    }
+
+    /// `hex` with its lightness moved by `delta` (negative darkens) and its
+    /// chroma scaled by `chromaScale`, hue kept. Not a colour: unchanged.
+    static func shiftingLightness(_ hex: String, by delta: Double, chromaScale: Double = 1) -> String {
+        guard let color = oklch(hex: hex) else { return hex }
+        return self.hex(OKLCH(
+            lightness: min(max(color.lightness + delta, 0), 1),
+            chroma: max(color.chroma * chromaScale, 0),
+            hue: color.hue
+        ))
+    }
+
+    /// `hex` with its lightness held inside `range`, hue and chroma kept.
+    /// A colour already inside it comes back as it was.
+    static func clampingLightness(_ hex: String, to range: ClosedRange<Double>) -> String {
+        guard let color = oklch(hex: hex) else { return hex }
+        let lightness = min(max(color.lightness, range.lowerBound), range.upperBound)
+        guard lightness != color.lightness else { return hex }
+        return self.hex(OKLCH(lightness: lightness, chroma: color.chroma, hue: color.hue))
+    }
+
+    /// `hex`'s hue at `lightness`, with no more chroma than `maxChroma`:
+    /// the faint tints the page fields are made of.
+    static func field(_ hex: String, lightness: Double, maxChroma: Double) -> String {
+        guard let color = oklch(hex: hex) else { return hex }
+        return self.hex(OKLCH(
+            lightness: min(max(lightness, 0), 1),
+            chroma: min(color.chroma, max(maxChroma, 0)),
+            hue: color.hue
+        ))
+    }
+
+    /// How far apart two colours' OKLCH hues are, 0 to 180 degrees; `nil`
+    /// when either is a grey (or not a colour), which has no hue.
+    static func hueGap(_ first: String, _ second: String) -> Double? {
+        guard let a = oklch(hex: first), let b = oklch(hex: second),
+              a.chroma >= minimumHueChroma, b.chroma >= minimumHueChroma
+        else { return nil }
+        let gap = abs(a.hue - b.hue).truncatingRemainder(dividingBy: 360)
+        return min(gap, 360 - gap)
+    }
+
+    /// Whether two colours may be blended into each other: their hues are
+    /// within `maximumBlendHueGap`, or one of them is a grey. Otherwise
+    /// each keeps its own place, with a neutral between them.
+    static func blends(_ first: String, _ second: String) -> Bool {
+        guard let gap = hueGap(first, second) else { return true }
+        return gap <= maximumBlendHueGap
+    }
+
+    /// How much OKLCH lightness `fill` can gain before `ink` on it drops
+    /// under `minimumInkContrast`, in steps of 0.005 up to 0.3. The Chiefs'
+    /// red has almost none (0.01) under white ink, so its light comes from
+    /// darkening; a navy has plenty. Ink darker than the fill only gains
+    /// from a lift, so it gets the full 0.3.
+    static func maxLift(fill: String, ink: String = "FFFFFF") -> Double {
+        guard let color = oklch(hex: fill) else { return 0 }
+        let step = 0.005
+        var steps = 0
+        while steps < 60 {
+            let lifted = hex(OKLCH(
+                lightness: min(color.lightness + Double(steps + 1) * step, 1),
+                chroma: color.chroma,
+                hue: color.hue
+            ))
+            guard let ratio = contrastRatio(ink, lifted), ratio >= minimumInkContrast else { break }
+            steps += 1
+        }
+        return Double(steps) * step
+    }
+
+    /// `foreground` laid over `background` at `opacity`, as a hex colour:
+    /// what translucent ink on a fill comes out as.
+    static func compositeHex(_ foreground: String, over background: String, opacity: Double) -> String {
+        mixHex(background, toward: foreground, by: opacity)
+    }
+}

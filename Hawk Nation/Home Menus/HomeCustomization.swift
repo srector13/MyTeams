@@ -9,15 +9,19 @@
 import SwiftUI
 
 /// One of Home's sections under the hero, which the reader can hide and
-/// reorder (`HomeCustomizeSheet`). The hero always shows.
+/// reorder (`HomeCustomizeSheet`). The hero always shows. The cases are in
+/// the default layout's order.
 enum HomeSectionKind: String, CaseIterable, Identifiable, Sendable {
-    case myTeams
     case week
+    case myTeams
     /// Around Your Leagues: the other games in the favorites' leagues.
     case leagues
-    case standings
     case performers
     case news
+    /// Each favorite's slice of its table. Off unless the reader switches
+    /// it on (`HomeSectionLayout.defaultHidden`): a team's tile in My Teams
+    /// already says its record and place.
+    case standings
 
     var id: String { rawValue }
 
@@ -32,7 +36,7 @@ enum HomeSectionKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The SF Symbol in the section's header and its row in the sheet.
+    /// The SF Symbol beside the section's row in Customize Home.
     var systemImage: String {
         switch self {
         case .myTeams: "star"
@@ -44,53 +48,56 @@ enum HomeSectionKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Where the section sits on an iPad (B-14, H10).
+    /// Where the section sits on an iPad.
     enum RegularColumn: Sendable {
-        /// The left column: the teams and their week.
+        /// The left column: the week and the teams.
         case leading
-        /// The right column: the tables, beside them.
+        /// The right column: the leagues' games and the leaders, beside
+        /// them.
         case trailing
         /// Full width beneath both columns: the news, whose stories read
-        /// better wide than squeezed into half the page, and Around Your
-        /// Leagues, whose league blocks sit two across there.
+        /// better wide than squeezed into half the page.
         case fullWidth
     }
 
-    /// Which column the section takes on an iPad, so the two columns come
-    /// out about the same height (H10): My Teams and This Week on the left,
-    /// Standings and Top Performers on the right, Around Your Leagues and
-    /// the news under both — a league's games would make whichever column
-    /// held them the taller by far.
+    /// Which column the section takes on an iPad: This Week and My Teams on
+    /// the left, Around Your Leagues, Top Performers and the standings on
+    /// the right, the news under both.
     var regularColumn: RegularColumn {
         switch self {
-        case .myTeams, .week: .leading
-        case .standings, .performers: .trailing
-        case .leagues, .news: .fullWidth
+        case .week, .myTeams: .leading
+        case .leagues, .performers, .standings: .trailing
+        case .news: .fullWidth
         }
     }
 }
 
 /// Home's sections in the reader's order, and which are hidden, as kept in
 /// `@AppStorage(storageKey)`: the raw values comma-separated, a hidden one
-/// prefixed `-` — `"week,myTeams,-standings,performers,news"`.
+/// prefixed `-` — `"myTeams,week,leagues,performers,news,-standings"`.
 ///
 /// Read leniently, so an update's new section shows up: a value it doesn't
-/// know is dropped, and a section the string doesn't name is added, shown,
-/// just after the section it follows in the default layout (Around Your
-/// Leagues after This Week), or after the others when that one isn't named
-/// either. An empty string is the default layout.
+/// know is dropped, and a section the string doesn't name is added just
+/// after the section it follows in the default layout, or after the others
+/// when that one isn't named either; shown, unless the default layout hides
+/// it. An empty string is the default layout.
 struct HomeSectionLayout: Equatable, Sendable {
     /// The `UserDefaults` key.
     static let storageKey = "home.sections"
 
     private static let hiddenPrefix = "-"
 
+    /// The sections the default layout holds back until the reader switches
+    /// them on.
+    static let defaultHidden: Set<HomeSectionKind> = [.standings]
+
     /// Every section, in order, shown or hidden.
     var order: [HomeSectionKind]
     var hidden: Set<HomeSectionKind>
 
-    /// Every section, in `HomeSectionKind`'s order, none hidden.
-    static let standard = HomeSectionLayout(order: HomeSectionKind.allCases, hidden: [])
+    /// Every section, in `HomeSectionKind`'s order, with `defaultHidden`
+    /// hidden.
+    static let standard = HomeSectionLayout(order: HomeSectionKind.allCases, hidden: defaultHidden)
 
     init(order: [HomeSectionKind], hidden: Set<HomeSectionKind>) {
         self.order = order
@@ -99,20 +106,9 @@ struct HomeSectionLayout: Equatable, Sendable {
 
     /// Reads a stored layout. See the type's documentation.
     init(storage: String) {
-        var order: [HomeSectionKind] = []
-        var hidden: Set<HomeSectionKind> = []
-        for token in storage.split(separator: ",") {
-            var value = token.trimmingCharacters(in: .whitespaces)
-            let isHidden = value.hasPrefix(Self.hiddenPrefix)
-            if isHidden {
-                value.removeFirst(Self.hiddenPrefix.count)
-            }
-            guard let kind = HomeSectionKind(rawValue: value), !order.contains(kind) else { continue }
-            order.append(kind)
-            if isHidden {
-                hidden.insert(kind)
-            }
-        }
+        let stored = Self.parse(storage)
+        var order = stored.order
+        var hidden = stored.hidden
         let all = HomeSectionKind.allCases
         for (index, kind) in all.enumerated() where !order.contains(kind) {
             let previous = index > 0 ? order.firstIndex(of: all[index - 1]) : nil
@@ -121,8 +117,31 @@ struct HomeSectionLayout: Equatable, Sendable {
             } else {
                 order.append(kind)
             }
+            if Self.defaultHidden.contains(kind) {
+                hidden.insert(kind)
+            }
         }
         self.init(order: order, hidden: hidden)
+    }
+
+    /// The sections a stored string names, in its order, and those it
+    /// hides: unknown and repeated values dropped, nothing added.
+    private static func parse(_ storage: String) -> (order: [HomeSectionKind], hidden: Set<HomeSectionKind>) {
+        var order: [HomeSectionKind] = []
+        var hidden: Set<HomeSectionKind> = []
+        for token in storage.split(separator: ",") {
+            var value = token.trimmingCharacters(in: .whitespaces)
+            let isHidden = value.hasPrefix(hiddenPrefix)
+            if isHidden {
+                value.removeFirst(hiddenPrefix.count)
+            }
+            guard let kind = HomeSectionKind(rawValue: value), !order.contains(kind) else { continue }
+            order.append(kind)
+            if isHidden {
+                hidden.insert(kind)
+            }
+        }
+        return (order, hidden)
     }
 
     /// The layout as stored.
@@ -154,6 +173,59 @@ struct HomeSectionLayout: Equatable, Sendable {
         var next = self
         next.order.move(fromOffsets: source, toOffset: destination)
         return next
+    }
+}
+
+// MARK: - Layout migration
+
+extension HomeSectionLayout {
+    /// The `UserDefaults` key of the stored layout's version: absent for a
+    /// layout saved when Home led with My Teams and showed the standings.
+    static let versionKey = "home.sections.version"
+
+    /// The version of the layout this build stores.
+    static let currentVersion = 2
+
+    /// The default order before version 2, every section shown.
+    static let legacyOrder: [HomeSectionKind] = [.myTeams, .week, .leagues, .standings, .performers, .news]
+
+    /// A layout stored before version 2, as version 2 keeps it: one the
+    /// reader never changed from the old default becomes the new default
+    /// (the empty string); any other keeps the reader's order and hidden
+    /// sections, with the standings hidden too. A section the old string
+    /// doesn't name goes in where the old default had it, as it read then.
+    static func migratedFromLegacy(storage: String) -> String {
+        guard !storage.trimmingCharacters(in: .whitespaces).isEmpty else { return "" }
+        let stored = parse(storage)
+        var order = stored.order
+        var hidden = stored.hidden
+        for (index, kind) in legacyOrder.enumerated() where !order.contains(kind) {
+            let previous = index > 0 ? order.firstIndex(of: legacyOrder[index - 1]) : nil
+            if let previous {
+                order.insert(kind, at: previous + 1)
+            } else {
+                order.append(kind)
+            }
+        }
+        if order == legacyOrder && hidden.isEmpty {
+            return ""
+        }
+        hidden.insert(.standings)
+        return HomeSectionLayout(order: order, hidden: hidden).storage
+    }
+
+    /// Brings a layout stored by an earlier build up to `currentVersion`,
+    /// once: `versionKey` records that it has been done, so a reader who
+    /// switches the standings back on keeps them.
+    static func migrateStoredLayoutIfNeeded(defaults: UserDefaults = .standard) {
+        guard defaults.integer(forKey: versionKey) < currentVersion else { return }
+        if let stored = defaults.string(forKey: storageKey) {
+            let migrated = migratedFromLegacy(storage: stored)
+            if migrated != stored {
+                defaults.set(migrated, forKey: storageKey)
+            }
+        }
+        defaults.set(currentVersion, forKey: versionKey)
     }
 }
 
@@ -319,6 +391,12 @@ struct HomeCustomizeSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    init(isPushed: Bool = false) {
+        self.isPushed = isPushed
+        // Settings can open this before Home has drawn.
+        HomeSectionLayout.migrateStoredLayoutIfNeeded()
+    }
+
     private var layout: HomeSectionLayout { HomeSectionLayout(storage: storage) }
 
     /// The favorites' leagues, read from the favorites' ids, so a league
@@ -376,6 +454,9 @@ struct HomeCustomizeSheet: View {
                 .accessibilityIdentifier("home.customize.reset")
             }
         }
+        // The brand theme's faint field behind the list, as Settings has.
+        .scrollContentBackground(.hidden)
+        .themeAmbientPage()
         .navigationTitle("Customize Home")
         .toolbarTitleDisplayMode(.inline)
         .toolbar {

@@ -7,10 +7,13 @@
 //
 
 import Foundation
+import SwiftUI
 
 // The "My Day" widget's rows and the Lock Screen's inline line (R-9), worked
-// out as plain values so the tests can drive them. UI-free; compiled into
-// both targets, like `WidgetScoreboardSnapshot`, so the app's tests reach it.
+// out as plain values so the tests can drive them, and the colours of the
+// Team Schedule tiles' light (`WidgetTeamLight`), as hex. No views; compiled
+// into both targets, like `WidgetScoreboardSnapshot`, so the app's tests
+// reach it.
 
 /// One game in the "My Day" widget: a favorite's game under way, today's, or
 /// the next one.
@@ -451,4 +454,53 @@ enum WidgetMissingTeam: Hashable, Sendable {
     /// Whether the widget says why it can't read the favorites, rather than
     /// asking for one.
     var isSharingProblem: Bool { self != .noneFollowed }
+}
+
+// MARK: - Team light
+
+/// The light the Team Schedule tiles are drawn in, in full colour: the
+/// followed team's colour, deepening towards the tile's foot. A widget is
+/// small and still, so it takes a hero's light (`Theme.Ambient.heroFoot`)
+/// part of the way. Hex strings in and out, so the tests can check them.
+enum WidgetTeamLight {
+    /// How far towards a hero's foot the tile deepens.
+    static let strength = 0.7
+
+    /// How far down the tile the team's own colour holds before it starts
+    /// to deepen, as a fraction of the tile's height: the opponent's name
+    /// sits on the colour the reader knows.
+    static let holdFraction: CGFloat = 0.34
+
+    /// The opacity of a tile's note where the system tints the content
+    /// (the Clear and Tinted appearances, StandBy) and no team colour is
+    /// behind it.
+    static let tintedNoteOpacity = 0.8
+
+    /// The colour at the tile's foot: `fill` moved `strength` of the way
+    /// to its hero foot for `scheme`. `fill` itself, a flat tile, when
+    /// `intensity` (`Theme.ambientIntensity`) is under 1, as Reduce
+    /// Transparency and Increase Contrast ask, or where `ink`, the tile's
+    /// text colour (which may be the team's alternate colour, not the white
+    /// or black the hero's foot is judged by), would no longer read on the
+    /// deeper colour.
+    static func footHex(fill: String, ink: String, scheme: ColorScheme, intensity: Double = 1) -> String {
+        guard intensity >= 1 else { return fill }
+        let heroFoot = Theme.Ambient.heroFoot(fill: fill, scheme: scheme)
+        let foot = TeamColors.mixHex(fill, toward: heroFoot, by: strength)
+        guard let ratio = TeamColors.contrastRatio(ink, foot), ratio >= TeamColors.minimumInkContrast else {
+            return fill
+        }
+        return foot
+    }
+
+    /// The opacity of a tile's note in `ink` over the team's light: a
+    /// hero's secondary ink (`Theme.heroSecondaryOpacity`), judged on
+    /// whichever of `fill` and `foot` is harder on it. Full strength on
+    /// the Chiefs' red, where white has no contrast to give away.
+    static func noteOpacity(fill: String, foot: String, ink: String) -> Double {
+        max(
+            Theme.heroSecondaryOpacity(fill: fill, ink: ink),
+            Theme.heroSecondaryOpacity(fill: foot, ink: ink)
+        )
+    }
 }

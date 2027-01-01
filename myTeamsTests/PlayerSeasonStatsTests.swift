@@ -1154,3 +1154,171 @@ struct PlayerSheetHelperTests {
         #expect(playerFactSymbol("Something New") == "info.circle")
     }
 }
+
+// MARK: - Player sheet hero
+
+@Suite("Player sheet: the hero's picture, its light and the season it opens on")
+struct PlayerSheetHeroTests {
+    @Test("The hero frames the picture by where it came from")
+    func portrait() {
+        #expect(PlayerHeroPortrait(source: .espn) == .cutout)
+        // Room is kept for the cut-out while ESPN's image loads.
+        #expect(PlayerHeroPortrait(source: .loading) == .cutout)
+        #expect(PlayerHeroPortrait(source: .fallback(.commons)) == .circle)
+        #expect(PlayerHeroPortrait(source: .fallback(.theSportsDB)) == .circle)
+        // Never a silhouette: the number, while the other sources are asked
+        // and once they have nothing.
+        #expect(PlayerHeroPortrait(source: .searching) == .monogram)
+        #expect(PlayerHeroPortrait(source: .missing) == .monogram)
+
+        #expect(AthleteHeadshotSource.espn.hasPhoto)
+        #expect(AthleteHeadshotSource.fallback(.fotMob).hasPhoto)
+        #expect(!AthleteHeadshotSource.loading.hasPhoto)
+        #expect(!AthleteHeadshotSource.searching.hasPhoto)
+        #expect(!AthleteHeadshotSource.missing.hasPhoto)
+    }
+
+    @Test("A headshot's source settles as ESPN's image and the sources after it answer")
+    func headshotSource() throws {
+        // What the roster feed's photo alone says, before anything loads.
+        #expect(AthleteHeadshotSource.initial(photo: missingHeadshot) == .searching)
+        #expect(AthleteHeadshotSource.initial(photo: "") == .searching)
+        #expect(
+            AthleteHeadshotSource.initial(photo: "https://a.espncdn.com/i/headshots/nhl/players/full/5160.png")
+                == .loading
+        )
+
+        let url = try #require(URL(string: "https://upload.wikimedia.org/photo.jpg"))
+        // ESPN's own headshot: loading, then drawn.
+        #expect(
+            AthleteHeadshotSource.resolve(espnLoaded: false, needsFallback: false, drawn: nil, choice: .placeholder)
+                == .loading
+        )
+        #expect(
+            AthleteHeadshotSource.resolve(espnLoaded: true, needsFallback: false, drawn: nil, choice: .placeholder)
+                == .espn
+        )
+        // ESPN's silhouette loads too, but is no headshot: the sources
+        // after it are asked, and one's photo is on its way.
+        #expect(
+            AthleteHeadshotSource.resolve(espnLoaded: true, needsFallback: true, drawn: nil, choice: .waiting(.commons))
+                == .searching
+        )
+        #expect(
+            AthleteHeadshotSource.resolve(
+                espnLoaded: false, needsFallback: true, drawn: nil, choice: .photo(.commons, url)
+            ) == .searching
+        )
+        // A fallback photo, once it is drawn.
+        #expect(
+            AthleteHeadshotSource.resolve(
+                espnLoaded: false, needsFallback: true, drawn: .commons, choice: .photo(.commons, url)
+            ) == .fallback(.commons)
+        )
+        // No source has one.
+        #expect(
+            AthleteHeadshotSource.resolve(espnLoaded: false, needsFallback: true, drawn: nil, choice: .placeholder)
+                == .missing
+        )
+    }
+
+    @Test("The monogram is the number, or the initials where there is none")
+    func monogram() {
+        #expect(playerMonogram(number: " 11 ", name: "André Luiz") == "#11")
+        #expect(playerMonogram(number: "", name: "André Luiz") == "AL")
+        #expect(playerMonogram(number: "", name: "Felix Anudike-Uzomah") == "FA")
+        #expect(playerMonogram(number: "", name: "Pelé") == "P")
+        #expect(playerMonogram(number: "", name: "  ") == "")
+    }
+
+    @Test("ESPN's cut-out is never drawn larger than its pixels, and sits on the grid")
+    func cutoutHeight() {
+        // ESPN's full headshots are 600 × 436 pixels.
+        #expect(espnHeadshotPixelSize.height == 436)
+        #expect(playerCutoutHeight(pixelHeight: 436, displayScale: 3) == 144)
+        #expect(playerCutoutHeight(pixelHeight: 436, displayScale: 2) == 216)
+        // The limit holds where the pixels would allow more.
+        #expect(playerCutoutHeight(pixelHeight: 436, displayScale: 1) == 216)
+        #expect(playerCutoutHeight(pixelHeight: 436, displayScale: 3, limit: 128) == 128)
+        #expect(playerCutoutHeight(pixelHeight: 0, displayScale: 0) == 8)
+    }
+
+    @Test("The jersey watermark is fainter where the ink has little room")
+    func watermark() {
+        // Sporting's navy takes the full 0.08 under white ink.
+        #expect(playerWatermarkOpacity(fillHex: "002A5C", footHex: "001445", inkHex: "FFFFFF") == 0.08)
+        #expect(playerWatermarkOpacity(fillHex: "0051BA", footHex: "00389F", inkHex: "FFFFFF") == 0.08)
+        // White on the Chiefs' red is 4.72:1 to begin with.
+        let chiefs = playerWatermarkOpacity(fillHex: "E31837", footHex: "C6001E", inkHex: "FFFFFF")
+        #expect(chiefs == 0.04)
+        let composite = TeamColors.compositeHex("FFFFFF", over: "E31837", opacity: chiefs)
+        #expect((TeamColors.contrastRatio("FFFFFF", composite) ?? 0) >= TeamColors.minimumInkContrast)
+        // A fill the ink barely reads on gets none.
+        #expect(playerWatermarkOpacity(fillHex: "777777", footHex: "777777", inkHex: "FFFFFF") == 0)
+    }
+
+    @Test("The crest glow lightens where the colour has room, and darkens where it has none")
+    func crestGlow() {
+        // Chiefs red has 0.01 of lift under white: the glow darkens.
+        let chiefs = PlayerCrestGlow(fillHex: "E31837", inkHex: "FFFFFF", dark: false)
+        #expect(chiefs.blend == .multiply)
+        #expect(chiefs.opacity == 0.2)
+        #expect(PlayerCrestGlow(fillHex: "E31837", inkHex: "FFFFFF", dark: true).blend == .multiply)
+
+        // Sporting's navy has plenty: full strength, by the scheme.
+        let sporting = PlayerCrestGlow(fillHex: "002A5C", inkHex: "FFFFFF", dark: false)
+        #expect(sporting.blend == .softLight)
+        #expect(abs(sporting.opacity - 0.3) < 0.0001)
+        let sportingDark = PlayerCrestGlow(fillHex: "002A5C", inkHex: "FFFFFF", dark: true)
+        #expect(sportingDark.blend == .plusLighter)
+        #expect(abs(sportingDark.opacity - 0.35) < 0.0001)
+
+        // The Jayhawks' blue has 0.11 of the 0.15 full strength asks.
+        let jayhawks = PlayerCrestGlow(fillHex: "0051BA", inkHex: "FFFFFF", dark: false)
+        #expect(jayhawks.blend == .softLight)
+        #expect(abs(jayhawks.opacity - 0.22) < 0.0001)
+
+        // Black ink only gains from a lighter fill.
+        let yellow = PlayerCrestGlow(fillHex: "FFC72C", inkHex: "000000", dark: false)
+        #expect(yellow.blend == .softLight)
+        #expect(abs(yellow.opacity - 0.3) < 0.0001)
+    }
+
+    @Test("The hero's chips fall into rows")
+    func chipRows() {
+        #expect(playerSheetRows([1, 2, 3, 4], across: 4) == [[1, 2, 3, 4]])
+        #expect(playerSheetRows([1, 2, 3, 4, 5], across: 2) == [[1, 2], [3, 4], [5]])
+        #expect(playerSheetRows([1, 2, 3], across: 4) == [[1, 2, 3]])
+        #expect(playerSheetRows([Int](), across: 4).isEmpty)
+        // Never fewer than one across.
+        #expect(playerSheetRows([1, 2], across: 0) == [[1], [2]])
+    }
+
+    @Test("A sheet opens on last season when this one has nothing in it yet")
+    func openingSeason() {
+        let seasons = [
+            AthleteSeason(value: "2026", label: "2026"),
+            AthleteSeason(value: "2025", label: "2025"),
+            AthleteSeason(value: "2024", label: "2024"),
+        ]
+        #expect(playerSheetEarlierSeason(than: "2026", in: seasons)?.value == "2025")
+        #expect(playerSheetEarlierSeason(than: "2024", in: seasons) == nil)
+        #expect(playerSheetEarlierSeason(than: "2019", in: seasons) == nil)
+
+        #expect(playerSheetOpeningFallback(current: "2026", seasons: seasons, state: .noFigures)?.value == "2025")
+        // A season with figures, or one that didn't load, stays.
+        #expect(playerSheetOpeningFallback(current: "2026", seasons: seasons, state: .figures) == nil)
+        #expect(playerSheetOpeningFallback(current: "2026", seasons: seasons, state: .loadFailed) == nil)
+        // A rookie has no season before.
+        #expect(playerSheetOpeningFallback(current: "2026", seasons: [seasons[0]], state: .noFigures) == nil)
+        #expect(playerSheetOpeningFallback(current: "2026", seasons: [], state: .noFigures) == nil)
+
+        #expect(playerSeasonFallbackNote(shown: "2025", current: "2026") == "2025 season · 2026 not started")
+        #expect(playerSeasonFallbackNote(shown: "2024-25", current: "2025-26") == "2024-25 season · 2025-26 not started")
+    }
+
+    @Test("Stat groups are titled in sentence case")
+    func groupTitles() {
+        #expect(BasketballPlayer.grid(.empty).sections.map(\.title) == ["Scoring", "Rebounding", "Playmaking & defense"])
+    }
+}

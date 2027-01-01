@@ -15,7 +15,7 @@ import Foundation
 enum PlayerSheetCell: Sendable {
     /// A biography fact, drawn as a `FactTile` on the About card.
     case fact(title: String, info: String)
-    /// A season statistic, drawn as a `StatRow` or a key-stat tile.
+    /// A season statistic, drawn as a `StatRow` or one of the hero's chips.
     case stat(title: String, info: String)
     /// A rate drawn as a `StatRow` with a slim bar in the team's accent:
     /// `progress` runs 0–1, and a non-finite one (a rate over zero
@@ -27,9 +27,10 @@ enum PlayerSheetCell: Sendable {
 
 /// One card of a player sheet: its cells, optionally under section titles.
 ///
-/// Cells come grouped in rows, the order they read in. The Season Stats
-/// card lifts its key statistics into tiles (`featuredCells(for:)`) and
-/// lists the rest as labelled rows under each section's title.
+/// Cells come grouped in rows, the order they read in. The sheet lifts the
+/// Season Stats grid's key statistics into the hero's chips
+/// (`featuredCells(for:)`) and lists the rest as labelled rows under each
+/// section's title, which is written in sentence case.
 struct PlayerSheetGrid: Sendable {
     struct Section: Sendable {
         var title: String?
@@ -76,8 +77,8 @@ protocol PlayerSheetDescribing: RosterPlayer {
     /// The grid's `seasons` are those the feed offers.
     func statistics(league: LeagueID, season: String?) async -> PlayerSheetGrid
 
-    /// The statistics lifted out of the grid into the sheet's key-stat
-    /// tiles, by their cell titles, in the order they're shown, chosen for
+    /// The statistics lifted out of the grid into the hero's key-stat
+    /// chips, by their cell titles, in the order they're shown, chosen for
     /// the sport and the player's position. A title the grid lacks is
     /// skipped, so one list can serve two stat lines.
     var featuredStatistics: [PlayerSheetFeature] { get }
@@ -88,18 +89,18 @@ extension PlayerSheetDescribing {
 }
 
 /// A headline statistic on a player sheet: the grid cell it's drawn from,
-/// and the short label its tile shows ("PPG" for "Average Points").
+/// and the short label its chip shows ("PPG" for "Average Points").
 struct PlayerSheetFeature: Sendable {
     var title: String
     var abbreviation: String
-    /// Whether the tile takes a row of its own above the others, for a
+    /// Whether the chip takes a row of its own above the others, for a
     /// figure too wide to share one. It doesn't count toward the four
-    /// tiles.
+    /// chips.
     var spansRow: Bool
     /// The title of the section the cell is looked for in, for a title
     /// several sections share (football's "Yards"); `nil` looks in all.
     var section: String?
-    /// What VoiceOver calls the tile ("Goals" for "Total Goals"); `nil`
+    /// What VoiceOver calls the chip ("Goals" for "Total Goals"); `nil`
     /// reads the cell's title.
     var spokenTitle: String?
 
@@ -265,7 +266,7 @@ extension BasketballPlayer: PlayerSheetDescribing {
                     .stat(title: "Avg. Offensive Rebounds", info: average(stats.avgOffensiveRebounds)),
                 ],
             ]),
-            PlayerSheetGrid.Section(title: "Playmaking & Defense", rows: [
+            PlayerSheetGrid.Section(title: "Playmaking & defense", rows: [
                 [
                     .stat(title: "Average Assists", info: average(stats.avgAssists)),
                     .stat(title: "Average Blocks", info: average(stats.avgBlocks)),
@@ -453,14 +454,14 @@ extension BaseballPlayer: PlayerSheetDescribing {
                     .stat(title: Self.slashLineTitle, info: baseballSlashLine(stats)),
                 ],
             ]),
-            PlayerSheetGrid.Section(title: "Plate Discipline", rows: [
+            PlayerSheetGrid.Section(title: "Plate discipline", rows: [
                 [
                     .stat(title: "Walks", info: "\(stats.Walks)"),
                     .stat(title: "Strikeouts", info: "\(stats.Strikeouts)"),
                     .stat(title: "Hit By Pitches", info: "\(stats.HitByPitch)"),
                 ],
             ]),
-            PlayerSheetGrid.Section(title: "Base Running", rows: [
+            PlayerSheetGrid.Section(title: "Base running", rows: [
                 [
                     .stat(title: "Stolen Bases", info: "\(stats.StolenBases)"),
                     .stat(title: "Caught Stealing", info: "\(stats.CaughtStealing)"),
@@ -736,28 +737,32 @@ extension HockeyPlayer: PlayerSheetDescribing {
 
 // MARK: - Sheet
 
-/// The sheet a roster card opens: the player over the team's colour, then
-/// their season statistics, recent games and biography on cards over the
-/// grouped page, which scrolls up over the colour as the team page's does
-/// (T-4). On an iPad the cards keep to a 640 pt column, the stat groups
-/// two across (P11).
+/// The sheet a roster card opens: the player over the team's light, this
+/// season's key numbers as chips across the hero's foot, then their season
+/// statistics, recent games and biography as sections on the page, which
+/// rises over the hero as the team page's does (T-4). On an iPad the
+/// sections keep to a 640 pt column, the stat groups two across (P11).
 ///
-/// The header fades as it scrolls under the sheet's top edge, the headshot
+/// The hero fades as it scrolls under the sheet's top edge, the picture
 /// first so the grabber never sits over it, and a compact bar with the
 /// player's name fades in there in its place. A short page is padded so
-/// the header always finishes collapsing into that bar (P10).
+/// the hero always finishes collapsing into that bar (P10).
 struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
-    /// A key-stat tile's narrowest width: four across at the default text
-    /// size, fewer as the text grows (P-4).
-    @ScaledMetric(relativeTo: .title) private var featureMinimumWidth: CGFloat = 68
     /// An About tile's narrowest width: two across at the default text
     /// size, one at the largest.
-    @ScaledMetric(relativeTo: .body) private var factMinimumWidth: CGFloat = 140
-    /// The headshot, growing with the name beside it, to a point.
-    @ScaledMetric(relativeTo: .largeTitle) private var headshotSize: CGFloat = 120
+    @ScaledMetric(relativeTo: .body) private var factMinimumWidth: CGFloat = 144
+    /// A circled photo, growing with the name under it, to a point.
+    @ScaledMetric(relativeTo: .largeTitle) private var photoSize: CGFloat = Theme.Layout.Headshot.hero
+    /// The monogram's circle, likewise.
+    @ScaledMetric(relativeTo: .largeTitle) private var monogramSize: CGFloat = Theme.Layout.Crest.xxl
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.dismiss) private var dismiss
+
+    private var settings = AdaptiveSettings()
 
     let player: Player
     let team: TeamRef
@@ -781,6 +786,10 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
     @State private var statisticsSeason = ""
     /// The season the first fetch was for: the feed's current one.
     @State private var currentSeason = ""
+    /// The earlier season the sheet opened on because the current one has
+    /// nothing in it yet (`playerSheetOpeningFallback`); empty when it
+    /// opened on the current one.
+    @State private var fallbackSeason = ""
     @State private var gameLog = AthleteGameLog.empty
     /// The `gameLogRequest` `gameLog` answers, once it has.
     @State private var gameLogAnswers: String?
@@ -792,43 +801,41 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
     /// The scroll view's height, which the page grows to fill so a short
     /// sheet can still scroll the header away (P10).
     @State private var viewportHeight: CGFloat = 0
-    /// The key-stat tiles' width, for their column count; zero until
-    /// measured.
-    @State private var tileWidth: CGFloat = 0
+    /// Where the hero's picture comes from, which decides how it is framed
+    /// (`PlayerHeroPortrait`).
+    @State private var headshotSource: AthleteHeadshotSource
 
     init(player: Player, team: TeamRef) {
         self.player = player
         self.team = team
         _statistics = State(initialValue: player.placeholderStatistics)
+        _headshotSource = State(initialValue: AthleteHeadshotSource.initial(photo: player.photo))
     }
 
-    /// The team colour as a fill: the hero and the compact bar. `fillHex`
-    /// stands in a fallback for a team the feed gave no colour, which would
-    /// otherwise draw clear (B-1).
-    private var teamColor: Color { Color(hexString: TeamColors.fillHex(for: team)) }
+    /// Every colour of the hero, for the backdrop, the text and chips on
+    /// it, the compact bar and the close button. `fillHex(for:)` stands in
+    /// a fallback for a team the feed gave no colour (B-1).
+    private var sheetPalette: Theme.HeroPalette {
+        Theme.HeroPalette(
+            fillHex: TeamColors.fillHex(for: team),
+            scheme: colorScheme,
+            intensity: settings.ambientIntensity
+        )
+    }
 
-    /// The team's colour as a mark on the cards (F3): the section bars, the
-    /// rate bars, a scoring chip's wash. Lightened where the team colour
-    /// would vanish on a dark card, as navy does.
+    /// The team's colour as a mark on the cards (F3): the rate bars, a
+    /// scoring chip's wash. Lightened where the team colour would vanish
+    /// on a dark card, as navy does.
     private var accentColor: Color { TeamColors.accent(for: team) }
 
-    /// The hero's own ink, white or black, whichever reads on `teamColor`:
-    /// the name, the position, the headshot's ring (P4).
-    private var heroInk: Color {
-        Color(hexString: TeamColors.inkHex(on: TeamColors.fillHex(for: team)))
-    }
-
-    /// The team's tint on its colour (G-3), its alternate colour where that
-    /// reads: only the number capsule wears it (P4).
-    private var inkColor: Color { TeamColors.ink(on: team) }
-
     var body: some View {
+        let palette: Theme.HeroPalette = sheetPalette
         ZStack(alignment: .top) {
-            heroBackdrop
+            heroBackdrop(palette)
 
             ScrollView(.vertical) {
                 VStack(spacing: 0) {
-                    header
+                    header(palette)
                         .onGeometryChange(for: CGFloat.self) { proxy in
                             proxy.size.height
                         } action: { height in
@@ -855,14 +862,10 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
         // The grouped page, showing past the foot of a short page.
         .background(Theme.Surface.content)
         .overlay(alignment: .top) {
-            compactBar
+            compactBar(palette)
         }
         .overlay(alignment: .topTrailing) {
-            SheetCloseButton()
-                // Pinned to its 44 pt circle, as the crest picker's "+" is.
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .accessibilityIdentifier("playerDetail.close")
-                .padding(Theme.Spacing.m)
+            closeButton(palette)
         }
         // Full height: the header alone fills most of a medium detent.
         .presentationDetents([.large])
@@ -878,20 +881,42 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
     /// one before anything is picked. Adopting that first fetch's season
     /// into the picker re-runs this, which then has nothing to do; a Retry
     /// after a failed load fetches again.
+    ///
+    /// A first fetch that finds the current season with nothing in it yet
+    /// goes on to the season before, and opens on that when it has figures
+    /// (`playerSheetOpeningFallback`); the picker still offers both.
     private func loadStatistics() async {
         guard !loaded || season != statisticsSeason || statistics.loadFailed else { return }
         let requested = season.isEmpty ? nil : season
         loaded = false
-        let loadedStatistics = await player.statistics(league: team.league, season: requested)
+        var loadedStatistics = await player.statistics(league: team.league, season: requested)
         // A newer pick has taken over.
         guard !Task.isCancelled else { return }
-        statistics = loadedStatistics
-        if seasons.isEmpty {
-            seasons = loadedStatistics.seasons.options
+        let offered: [AthleteSeason] = seasons.isEmpty ? loadedStatistics.seasons.options : seasons
+        let firstSeason: String = requested ?? loadedStatistics.seasons.selected ?? ""
+        var shownSeason: String = firstSeason
+        var openedOnEarlier = false
+        if requested == nil,
+           let earlier = playerSheetOpeningFallback(
+               current: firstSeason,
+               seasons: offered,
+               state: loadedStatistics.seasonState
+           ) {
+            let earlierStatistics = await player.statistics(league: team.league, season: earlier.value)
+            guard !Task.isCancelled else { return }
+            if earlierStatistics.seasonState == .figures, !earlierStatistics.sections.isEmpty {
+                loadedStatistics = earlierStatistics
+                shownSeason = earlier.value
+                openedOnEarlier = true
+            }
         }
-        statisticsSeason = requested ?? loadedStatistics.seasons.selected ?? ""
+        // Everything at once, so the season menu never shows half an answer.
+        statistics = loadedStatistics
+        seasons = offered
+        statisticsSeason = shownSeason
         if requested == nil {
-            currentSeason = statisticsSeason
+            currentSeason = firstSeason
+            fallbackSeason = openedOnEarlier ? shownSeason : ""
         }
         loaded = true
         if season.isEmpty {
@@ -901,31 +926,52 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
 
     // MARK: Hero
 
-    /// The band at the top of the sheet left to the system grabber and the
-    /// close button floating over it: the button's 44 pt and its inset.
-    private static var closeButtonClearance: CGFloat { 44 + Theme.Spacing.m }
+    /// The close button's inset from the sheet's top and trailing edges.
+    private static var closeInset: CGFloat { Theme.Grid.x2 }
+
+    /// The band at the top of the sheet the compact bar fills, under the
+    /// system grabber and the close button: the button's inset, its 44 pt,
+    /// and a little below.
+    private static var barHeight: CGFloat {
+        closeInset + Theme.Layout.minimumHitTarget + Theme.Grid.x1
+    }
+
+    /// Where the hero's picture starts: under the grabber, beside the
+    /// close button rather than below it.
+    private static var heroTopInset: CGFloat { Theme.Grid.x5 + Theme.Grid.x2 }
 
     /// How far the hero's colour runs below the header, so pulling the page
     /// down shows colour rather than the grouped page.
     private static var heroOverscroll: CGFloat { 240 }
 
+    /// The tallest ESPN's cut-out is drawn, the widest a circled photo and
+    /// the monogram grow with the text, and the sizes of the decoration
+    /// behind them.
+    private static var cutoutLimit: CGFloat { 220 }
+    private static var photoLimit: CGFloat { 192 }
+    private static var monogramLimit: CGFloat { 144 }
+    private static var monogramFontSize: CGFloat { 34 }
+    private static var crestGlowSize: CGFloat { 300 }
+    private static var crestGlowBlur: CGFloat { 40 }
+    private static var watermarkSize: CGFloat { 240 }
+
     /// 0 with the header in full view, 1 once it has scrolled under the
     /// compact bar.
     private var collapseProgress: CGFloat {
-        let distance = max(headerHeight - Self.closeButtonClearance, 1)
-        return min(max(scrollOffset / distance, 0), 1)
+        Theme.heroCollapseProgress(offset: scrollOffset, heroHeight: headerHeight, barHeight: Self.barHeight)
     }
 
-    /// The compact bar comes in over the last quarter of the collapse.
+    /// The compact bar comes in over the last quarter of the collapse, or
+    /// all at once near its end under Reduce Motion.
     private var compactBarOpacity: Double {
-        Double(min(max((collapseProgress - 0.75) / 0.25, 0), 1))
+        Double(Theme.heroCompactOpacity(progress: collapseProgress, reduceMotion: settings.reduceMotion))
     }
 
-    /// The headshot is gone before its top edge reaches the grabber and
-    /// the close button's band: it fades over the first scroll it takes to
-    /// get there, ahead of the rest of the header (P10).
-    private var headshotOpacity: Double {
-        let distance = max(Self.closeButtonClearance - Theme.Spacing.s, 1)
+    /// The picture is gone before its top edge reaches the grabber: it
+    /// fades over the first scroll it takes to get there, ahead of the rest
+    /// of the header (P10).
+    private var portraitOpacity: Double {
+        let distance = max(Self.heroTopInset - Theme.Grid.x1, 1)
         return Double(1 - min(max(scrollOffset / distance, 0), 1))
     }
 
@@ -933,7 +979,7 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
     /// to carry the header all the way under the compact bar however
     /// little the page holds (P10), and to cover the hero's overscroll.
     private var pageMinimumHeight: CGFloat {
-        max(Self.heroOverscroll + Self.closeButtonClearance, viewportHeight - Self.closeButtonClearance)
+        max(Self.heroOverscroll + Self.barHeight, viewportHeight - Self.barHeight)
     }
 
     /// The page's column: 640 pt on an iPad's regular width (P11), the
@@ -948,50 +994,157 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
         horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
     }
 
-    /// The team colour behind the header. It never scrolls: the page covers
-    /// it. It extends into any landscape side insets (B5).
-    private var heroBackdrop: some View {
-        ZStack(alignment: .top) {
-            Rectangle()
-                .fill(teamColor)
-                .backgroundExtensionEffect()
+    /// How the hero frames the player's picture.
+    private var portrait: PlayerHeroPortrait { PlayerHeroPortrait(source: headshotSource) }
 
-            TeamLogo(team: team, size: 300, forceVariant: .default)
-                .opacity(0.1)
-                .saturation(0.1)
-                .contrast(0.5)
+    /// The picture's height: the cut-out's, or the side of the circle a
+    /// photo or the monogram sits in. At accessibility sizes each keeps to
+    /// its base size, so the hero leaves room for the page.
+    private var portraitHeight: CGFloat {
+        let large = dynamicTypeSize.isAccessibilitySize
+        switch portrait {
+        case .cutout:
+            return playerCutoutHeight(
+                pixelHeight: espnHeadshotPixelSize.height,
+                displayScale: displayScale,
+                limit: large ? Theme.Layout.Headshot.hero : Self.cutoutLimit
+            )
+        case .circle:
+            return large ? Theme.Layout.Headshot.hero : min(photoSize, Self.photoLimit)
+        case .monogram:
+            return large ? Theme.Layout.Crest.xxl : min(monogramSize, Self.monogramLimit)
         }
-        .frame(height: headerHeight + Self.heroOverscroll, alignment: .top)
-        .clipped()
+    }
+
+    /// The team's light behind the header. It never scrolls: the page
+    /// covers it. In dark mode it ends at the header's foot, where it has
+    /// faded into the page's own colour; in light it runs on under the
+    /// page's rounded corners. The colour beneath it shows only when the
+    /// page is pulled down. It reaches into any landscape side insets (B5).
+    private func heroBackdrop(_ palette: Theme.HeroPalette) -> some View {
+        let height: CGFloat = headerHeight + (palette.isDark ? 0 : Theme.Radius.page)
+        return ZStack(alignment: .top) {
+            Rectangle()
+                .fill(palette.isDark ? palette.pageTop : palette.foot)
+                .frame(height: headerHeight + Self.heroOverscroll)
+
+            HeroBackdrop(palette: palette) {
+                heroDecoration(palette)
+            }
+            .frame(height: height)
+            .clipped()
+        }
+        .ignoresSafeArea(.container, edges: .horizontal)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private var header: some View {
-        VStack(spacing: Theme.Spacing.m) {
-            // Where the grabber and close button float.
-            Color.clear
-                .frame(height: Self.closeButtonClearance)
+    /// The light and the number behind the hero's picture. The backdrop
+    /// drops both where the hero is flat (Reduce Transparency, Increase
+    /// Contrast); the number also goes at accessibility text sizes.
+    private func heroDecoration(_ palette: Theme.HeroPalette) -> some View {
+        ZStack(alignment: .top) {
+            crestGlow(palette)
 
-            headshot
-                .opacity(headshotOpacity)
+            if !number.isEmpty && !dynamicTypeSize.isAccessibilitySize {
+                jerseyWatermark(palette)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
 
-            VStack(spacing: Theme.Spacing.s) {
+    /// The team's crest, blurred, glowing behind the picture
+    /// (`PlayerCrestGlow`). The sheet's one blur, on a layer that never
+    /// scrolls. It is faded out by the picture's lower edge, so the name
+    /// beneath always sits on the plain team colour.
+    private func crestGlow(_ palette: Theme.HeroPalette) -> some View {
+        let glow = PlayerCrestGlow(fillHex: palette.fillHex, inkHex: palette.inkHex, dark: palette.isDark)
+        let blend: BlendMode
+        switch glow.blend {
+        case .softLight:
+            blend = .softLight
+        case .plusLighter:
+            blend = .plusLighter
+        case .multiply:
+            blend = .multiply
+        }
+        // Room around the crest for its blur, so the layer's edge never
+        // shows.
+        let margin: CGFloat = Self.crestGlowBlur * 2
+        let side: CGFloat = Self.crestGlowSize + margin * 2
+        let pictureHeight: CGFloat = portraitHeight
+        let foot: CGFloat = min((side + pictureHeight) / (side * 2), 1)
+        let fade: [Gradient.Stop] = [
+            Gradient.Stop(color: Color.black, location: 0),
+            Gradient.Stop(color: Color.black, location: max(foot - 0.1, 0)),
+            Gradient.Stop(color: Color.clear, location: foot),
+        ]
+        return TeamLogo(team: team, size: Self.crestGlowSize, forceVariant: .default)
+            .padding(margin)
+            .blur(radius: Self.crestGlowBlur)
+            .mask {
+                LinearGradient(stops: fade, startPoint: .top, endPoint: .bottom)
+            }
+            .opacity(glow.opacity)
+            // Flattened first, so the blend takes the blurred crest whole.
+            .drawingGroup()
+            .blendMode(blend)
+            // Centred on the picture.
+            .offset(y: Self.heroTopInset + pictureHeight / 2 - side / 2)
+    }
+
+    /// The jersey number, very large and very faint, from the centre line
+    /// off the trailing edge (`playerWatermarkOpacity`).
+    private func jerseyWatermark(_ palette: Theme.HeroPalette) -> some View {
+        let opacity = playerWatermarkOpacity(
+            fillHex: palette.fillHex,
+            footHex: palette.footHex,
+            inkHex: palette.inkHex
+        )
+        return Text(number)
+            .font(.system(size: Self.watermarkSize, weight: .heavy))
+            .foregroundStyle(palette.ink.opacity(opacity))
+            .lineLimit(1)
+            .fixedSize()
+            .frame(width: 0, alignment: .leading)
+            .offset(x: Theme.Grid.x3)
+            .padding(.top, Theme.Grid.x2)
+    }
+
+    private func header(_ palette: Theme.HeroPalette) -> some View {
+        VStack(spacing: Theme.Grid.x2) {
+            identity(palette)
+
+            heroStats(palette)
+        }
+        // The page's column, on an iPad.
+        .readableContentWidth(columnWidth)
+        .padding(.horizontal, Theme.Layout.screenMargin(horizontalSizeClass))
+        .padding(.top, Self.heroTopInset)
+        .padding(.bottom, Theme.Grid.x3)
+        .frame(maxWidth: .infinity)
+        .heroPalette(palette)
+        .opacity(Double(1 - collapseProgress))
+        .motionAnimation(Theme.Motion.stateChange, value: portrait)
+        .motionAnimation(Theme.Motion.stateChange, value: loaded)
+    }
+
+    /// The picture over the name, number and position: one header to
+    /// VoiceOver.
+    private func identity(_ palette: Theme.HeroPalette) -> some View {
+        VStack(spacing: Theme.Grid.x2) {
+            heroPortrait(palette)
+                .opacity(portraitOpacity)
+
+            VStack(spacing: Theme.Grid.x1) {
                 Text(player.name)
-                    .font(.largeTitle.bold())
+                    .screenTitleFont()
                     .multilineTextAlignment(.center)
 
-                subtitle
+                subtitle(palette)
             }
-            // The hero's own white or black, whichever reads on this
-            // team's fill, for every team (P4, B-1); only the number
-            // capsule takes the team's tint.
-            .foregroundStyle(heroInk)
         }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.bottom, Theme.Spacing.xl)
         .frame(maxWidth: .infinity)
-        .opacity(Double(1 - collapseProgress))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(headerAccessibilityLabel))
         .accessibilityAddTraits(.isHeader)
@@ -1009,182 +1162,461 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
     private var position: String { player.position.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// The number in an outlined capsule beside the position, or above it
-    /// at accessibility sizes, in the team's tint (`inkColor`, P4). An
-    /// outline rather than a tinted fill, so the ink keeps its full
-    /// contrast on the team colour.
+    /// at accessibility sizes, in the hero's ink. An outline rather than a
+    /// fill, so the ink keeps its full contrast on the team colour.
     @ViewBuilder
-    private var subtitle: some View {
+    private func subtitle(_ palette: Theme.HeroPalette) -> some View {
         let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: Theme.Spacing.xs))
-            : AnyLayout(HStackLayout(spacing: Theme.Spacing.s))
+            ? AnyLayout(VStackLayout(spacing: Theme.Grid.half))
+            : AnyLayout(HStackLayout(spacing: Theme.Grid.x1))
         layout {
             if !number.isEmpty {
                 Text("#\(number)")
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(inkColor)
-                    .padding(.horizontal, Theme.Spacing.s)
-                    .padding(.vertical, Theme.Spacing.xs / 2)
+                    .font(Theme.Typography.rowEmphasized.monospacedDigit())
+                    .padding(.horizontal, Theme.Grid.x1)
+                    .padding(.vertical, Theme.Grid.half)
                     .overlay {
                         Capsule()
-                            .strokeBorder(inkColor, lineWidth: 1.5)
+                            .strokeBorder(palette.ink.opacity(0.6), lineWidth: 1)
                     }
             }
             if !position.isEmpty {
                 Text(position)
-                    .font(.headline)
+                    .font(Theme.Typography.headline)
                     .multilineTextAlignment(.center)
             }
         }
     }
 
-    /// The headshot in a circle. Where no source has one (ESPN, then for
-    /// soccer FotMob, API-Football, TheSportsDB and Wikimedia Commons —
-    /// `AthleteHeadshot`), ESPN's grey silhouette; the app's own while it
-    /// loads, or where ESPN's would not load. Long-press a fallback photo
-    /// for its credit.
-    private var headshot: some View {
-        let size = min(headshotSize, 180)
-        return AthleteHeadshot(player, league: team.league, team: team, showsProgress: false) {
-            Image("blank")
-                .resizable()
-        }
-        .aspectRatio(contentMode: .fill)
-        .frame(width: size, height: size)
-        .background(heroInk.opacity(0.15), in: Circle())
-        .clipShape(.circle)
-        .overlay {
-            Circle()
-                .strokeBorder(heroInk.opacity(0.35), lineWidth: 2)
+    /// The player's picture, framed by where it came from (`AthleteHeadshot`
+    /// tries ESPN, then for soccer FotMob, API-Football, TheSportsDB, then
+    /// Wikimedia Commons): ESPN's cut-out uncircled, standing on its lower
+    /// edge; another source's photo in a circle; with none, the number as
+    /// a monogram, never a silhouette. One headshot view throughout, so a
+    /// change of source reframes the picture without loading it again.
+    /// Long-press a fallback photo for its credit.
+    private func heroPortrait(_ palette: Theme.HeroPalette) -> some View {
+        let style: PlayerHeroPortrait = portrait
+        let height: CGFloat = portraitHeight
+        return ZStack {
+            framedHeadshot(palette, style: style, height: height)
+                .opacity(style == .monogram ? 0 : 1)
+
+            if style == .monogram {
+                monogram(palette, side: height)
+            }
         }
         .accessibilityHidden(true)
     }
 
+    /// The headshot in `style`'s frame: the cut-out at its own shape,
+    /// `height` tall, anything else filling a circle `height` across.
+    private func framedHeadshot(
+        _ palette: Theme.HeroPalette,
+        style: PlayerHeroPortrait,
+        height: CGFloat
+    ) -> some View {
+        let isCutout: Bool = style == .cutout
+        let width: CGFloat? = isCutout ? nil : height
+        let mode: ContentMode = isCutout ? .fit : .fill
+        let ground: Color = palette.ink.opacity(isCutout ? 0 : 0.15)
+        let shape: AnyShape = isCutout ? AnyShape(Rectangle()) : AnyShape(Circle())
+        // The cut-out's flat lower edge dissolves into the team colour.
+        let fade: [Gradient.Stop] = [
+            Gradient.Stop(color: Color.black, location: 0),
+            Gradient.Stop(color: Color.black, location: isCutout ? 0.84 : 1),
+            Gradient.Stop(color: isCutout ? Color.clear : Color.black, location: 1),
+        ]
+        return AthleteHeadshot(player, league: team.league, team: team, showsProgress: false) {
+            Color.clear
+        }
+        .onResolve { source in
+            headshotSource = source
+        }
+        .aspectRatio(contentMode: mode)
+        .frame(width: width, height: height, alignment: .bottom)
+        .background(ground, in: Circle())
+        .clipShape(shape)
+        .overlay {
+            if style == .circle {
+                Circle()
+                    .strokeBorder(palette.ink.opacity(0.35), lineWidth: 2)
+            }
+        }
+        .mask {
+            LinearGradient(stops: fade, startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    /// The number, or the player's initials (`playerMonogram`), in a
+    /// circle of the hero's chip colour, which its ink always reads on.
+    private func monogram(_ palette: Theme.HeroPalette, side: CGFloat) -> some View {
+        Text(playerMonogram(number: number, name: player.name))
+            .displayFont(Self.monogramFontSize)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .foregroundStyle(palette.chipInk)
+            .padding(Theme.Grid.x1)
+            .frame(width: side, height: side)
+            .background(palette.chipTint, in: Circle())
+            .overlay {
+                Circle()
+                    .strokeBorder(palette.chipInk.opacity(0.35), lineWidth: 2)
+            }
+    }
+
     /// The headshot again, small, at the head of the compact bar.
-    private var compactHeadshot: some View {
+    private func compactHeadshot(_ palette: Theme.HeroPalette) -> some View {
         AthleteHeadshot(player, league: team.league, team: team, showsProgress: false) {
-            Image("blank")
-                .resizable()
+            Color.clear
         }
         .aspectRatio(contentMode: .fill)
-        .frame(width: 28, height: 28)
-        .background(heroInk.opacity(0.15), in: Circle())
+        .frame(width: Theme.Layout.Crest.m, height: Theme.Layout.Crest.m)
+        .background(palette.ink.opacity(0.15), in: Circle())
         .clipShape(.circle)
         .accessibilityHidden(true)
     }
 
     /// The player's name, pinned under the sheet's top edge once the header
-    /// has scrolled away. VoiceOver reads the header instead.
-    private var compactBar: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            compactHeadshot
+    /// has scrolled away, with their photo where there is one. VoiceOver
+    /// reads the header instead.
+    private func compactBar(_ palette: Theme.HeroPalette) -> some View {
+        let opacity: Double = compactBarOpacity
+        return HStack(spacing: Theme.Grid.x1) {
+            if headshotSource.hasPhoto {
+                compactHeadshot(palette)
+            }
 
             Text(player.name)
-                .font(Theme.Typography.cardTitle)
-                .foregroundStyle(heroInk)
+                .font(Theme.Typography.headline)
             if !number.isEmpty {
                 Text("#\(number)")
-                    .font(Theme.Typography.cardTitle.monospacedDigit())
-                    .foregroundStyle(inkColor)
+                    .font(Theme.Typography.rowFigure)
+                    .foregroundStyle(palette.secondaryInk)
             }
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .foregroundStyle(palette.ink)
         // Clear of the close button, and centred.
-        .padding(.horizontal, 44 + Theme.Spacing.m * 2)
+        .padding(.horizontal, Self.closeInset + Theme.Layout.minimumHitTarget + Theme.Grid.x1)
         .frame(maxWidth: .infinity)
-        .frame(height: Self.closeButtonClearance)
-        .background(teamColor)
-        .opacity(compactBarOpacity)
+        // Level with the close button.
+        .frame(height: Theme.Layout.minimumHitTarget)
+        .padding(.top, Self.closeInset)
+        .padding(.bottom, Theme.Grid.x1)
+        .background(palette.fill)
+        .opacity(opacity)
+        .animation(settings.reduceMotion ? Theme.Motion.reducedFade : nil, value: opacity)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
+    /// The sheet's one close control: glass tinted for the team colour it
+    /// floats on, over the hero and the compact bar alike. Pinned to its
+    /// 44 pt circle, which the compact bar is measured around.
+    private func closeButton(_ palette: Theme.HeroPalette) -> some View {
+        ChromeButton(
+            systemImage: "xmark",
+            label: "Close",
+            style: .onTeam(fillHex: palette.fillHex),
+            identifier: "playerDetail.close"
+        ) {
+            dismiss()
+        }
+        .dynamicTypeSize(.large)
+        .padding(Self.closeInset)
+    }
+
+    // MARK: Key stats
+
+    /// The chips across the hero's foot.
+    private struct HeroKeyStats {
+        /// Figures too wide to share a row, each on its own.
+        var wide: [KeyStat] = []
+        var chips: [KeyStat] = []
+        /// Whether these stand in for figures still loading.
+        var isPlaceholder = false
+
+        var isEmpty: Bool { wide.isEmpty && chips.isEmpty }
+    }
+
+    /// Stand-in chips and rows while a line with nothing to lay out yet
+    /// (football's, soccer's without roster totals) loads.
+    private static var skeletonStats: [KeyStat] {
+        Array(
+            repeating: KeyStat(label: "STAT", spokenTitle: "Statistic", cell: .stat(title: "Statistic", info: "00.0")),
+            count: 4
+        )
+    }
+
+    /// The key statistics for the player's sport and position
+    /// (`featuredStatistics`), or the summed game log's headline figures
+    /// where that stands in for the season; none for a season with nothing
+    /// in it or one that didn't load.
+    private var heroKeyStats: HeroKeyStats {
+        switch seasonContent {
+        case .loadFailed, .message, .noFigures:
+            return HeroKeyStats()
+        case .skeleton:
+            return HeroKeyStats(chips: Self.skeletonStats, isPlaceholder: true)
+        case .logTotals:
+            let chips: [KeyStat] = logTotalChips.map { stat in
+                KeyStat(
+                    label: stat.abbreviation,
+                    spokenTitle: stat.label,
+                    cell: .stat(title: stat.label, info: stat.display)
+                )
+            }
+            return HeroKeyStats(chips: chips)
+        case .figures(let placeholder):
+            let featured = statistics.featuredCells(for: player.featuredStatistics)
+            let wide: [KeyStat] = featured.filter { $0.feature.spansRow }.map { KeyStat($0) }
+            let chips: [KeyStat] = featured.filter { !$0.feature.spansRow }.map { KeyStat($0) }
+            return HeroKeyStats(wide: wide, chips: chips, isPlaceholder: placeholder)
+        }
+    }
+
+    /// The season the hero's numbers are from, when it isn't the current
+    /// one: "2025 season · 2026 not started".
+    private var seasonNote: String? {
+        guard !fallbackSeason.isEmpty, statisticsSeason == fallbackSeason, !currentSeason.isEmpty else {
+            return nil
+        }
+        return playerSeasonFallbackNote(shown: seasonLabel(statisticsSeason), current: seasonLabel(currentSeason))
+    }
+
+    /// A season as the picker shows it; its value where the list lacks it.
+    private func seasonLabel(_ value: String) -> String {
+        seasons.first(where: { $0.value == value })?.label ?? value
+    }
+
+    /// The note and the chips, in one glass container.
+    @ViewBuilder
+    private func heroStats(_ palette: Theme.HeroPalette) -> some View {
+        let stats: HeroKeyStats = heroKeyStats
+        let note: String? = seasonNote
+        if note != nil || !stats.isEmpty {
+            GlassEffectContainer(spacing: Theme.Layout.groupGap) {
+                VStack(spacing: Theme.Grid.x2) {
+                    if let note {
+                        seasonNoteChip(note, palette)
+                    }
+                    if !stats.isEmpty {
+                        statChips(stats)
+                    }
+                }
+            }
+        }
+    }
+
+    private func seasonNoteChip(_ note: String, _ palette: Theme.HeroPalette) -> some View {
+        Text(note)
+            .font(Theme.Typography.label)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, Theme.Grid.x2)
+            .padding(.vertical, Theme.Grid.x1)
+            .frame(minHeight: Theme.Layout.Control.pill)
+            .chromeGlass(.onTeam(fillHex: palette.fillHex), in: Capsule(), interactive: false)
+            .accessibilityIdentifier("playerDetail.seasonNote")
+    }
+
+    /// The key numbers as equal chips, four to a row, or two at
+    /// accessibility sizes, without a lone chip on a row of its own where
+    /// one fewer column avoids it (`PlayerSheetGrid.columnCount`).
+    private func statChips(_ stats: HeroKeyStats) -> some View {
+        let fitting: Int = dynamicTypeSize.isAccessibilitySize ? 2 : 4
+        let columns: Int = min(
+            max(stats.chips.count, 1),
+            PlayerSheetGrid.columnCount(fitting: fitting, cells: stats.chips.count)
+        )
+        let rows: [[KeyStat]] = playerSheetRows(stats.chips, across: columns)
+        let chips = VStack(spacing: Theme.Layout.groupGap) {
+            ForEach(Array(stats.wide.enumerated()), id: \.offset) { _, stat in
+                HeroKeyStatChip(stat: stat)
+            }
+
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: Theme.Layout.groupGap) {
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, stat in
+                        HeroKeyStatChip(stat: stat)
+                    }
+                }
+            }
+        }
+        return Group {
+            if stats.isPlaceholder {
+                chips
+                    .loadingPlaceholder()
+            } else {
+                chips
+            }
+        }
+    }
+
     // MARK: Page
 
-    /// The cards on the grouped page, its top rounded where it meets the
-    /// hero, as the team page's is (T-4). No glass: this scrolls (B1).
+    /// The sections on the page, which rises over the hero in the team's
+    /// faint light, its top rounded in light mode as the team page's is
+    /// (T-4). Each is a heading on the page over its cards. No glass: this
+    /// scrolls (B1).
     private var page: some View {
-        VStack(spacing: Theme.Spacing.m) {
-            statisticsCard
+        VStack(spacing: Theme.Layout.sectionGap) {
+            statisticsSection
 
             // No log to show for a season with no games yet: the stats
             // card already says so. A failed load may still have games.
             if !player.playerID.isEmpty && !(loaded && statistics.seasonState == .noFigures) {
-                gameLogCard
+                gameLogSection
             }
 
             if !facts.isEmpty {
-                aboutCard
+                aboutSection
             }
         }
         // A column on an iPad's page sheet, where a row of stats ran
         // 1,300 pt wide (B-14): 640 pt in regular width (P11). A no-op on
         // an iPhone.
         .readableContentWidth(columnWidth)
-        .padding(Theme.Spacing.m)
-        .padding(.bottom, Theme.Spacing.xl)
+        .padding(Theme.Layout.screenMargin(horizontalSizeClass))
+        .padding(.bottom, Theme.Grid.x3)
         // Tall enough to scroll the header fully away and to cover the
         // hero's overscroll, however short the page (P10).
         .frame(maxWidth: .infinity, minHeight: pageMinimumHeight, alignment: .top)
-        .background(Theme.Surface.content, in: Theme.Radius.pageShape)
+        .ambientPage(fillHex: TeamColors.fillHex(for: team))
     }
 
-    /// A card's heading: label ink on the card, the team's accent (F3) as
-    /// a bar beside it, so it shows on a dark card too (P5, B-3).
-    private func cardTitle(_ title: String) -> some View {
-        HStack(spacing: Theme.Spacing.s) {
-            TeamAccentBar(color: accentColor)
-            Text(title)
-                .font(Theme.Typography.sectionTitle)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+    /// A section's card, on the page cards' surface (B-7). `ledByGroup`
+    /// for one that opens on a group's label, whose row brings its own
+    /// room above.
+    private func card<Content: View>(
+        ledByGroup: Bool = false,
+        @ViewBuilder _ content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Layout.groupGap) {
             content()
         }
-        .padding(Theme.Spacing.l)
+        .padding(.horizontal, Theme.Layout.cardPadding)
+        .padding(.top, ledByGroup ? Theme.Grid.x1 : Theme.Layout.cardPadding)
+        .padding(.bottom, Theme.Layout.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The page cards' surface, so the sheet's cards match them (B-7).
         .contentCard()
+    }
+
+    /// A line in place of a card's content: one row tall, in the metadata
+    /// grey.
+    private func oneLine(_ message: String) -> some View {
+        Text(message)
+            .font(Theme.Typography.metadata)
+            .foregroundStyle(Theme.Palette.metadata)
+            .frame(maxWidth: .infinity, minHeight: Theme.Layout.Row.single, alignment: .leading)
     }
 
     // MARK: Season stats
 
-    private var statisticsCard: some View {
-        card {
-            HStack(spacing: Theme.Spacing.s) {
-                cardTitle("Season Stats")
-                    .accessibilityIdentifier("playerDetail.section")
+    /// What the Season Stats card shows, which also decides the hero's
+    /// chips.
+    private enum SeasonContent {
+        /// The fetch failed, or answered without its season list (P8).
+        case loadFailed
+        /// Nothing to lay out yet: stand-ins.
+        case skeleton
+        /// The season summed from the game log (`logTotals`).
+        case logTotals
+        /// A line in place of the statistics.
+        case message(String)
+        /// A season with nothing recorded in it.
+        case noFigures
+        /// The season's line, or while it loads the placeholder line in
+        /// its layout (D-7).
+        case figures(placeholder: Bool)
+    }
 
-                // Whenever a season is known, even after a failed load
-                // (P8).
-                if !seasons.isEmpty {
-                    Spacer(minLength: Theme.Spacing.s)
-                    seasonPicker
-                }
+    private var seasonContent: SeasonContent {
+        if loaded && statistics.seasonState == .loadFailed {
+            // Not "No stats yet": the feed didn't answer (P8).
+            return .loadFailed
+        }
+        if allCells.isEmpty {
+            if !loaded {
+                return .skeleton
             }
+            if !logTotals.isEmpty {
+                return .logTotals
+            }
+            if gameLogIsCurrent && !gameLog.rows.isEmpty {
+                return .message("Season totals aren't published yet. Recent games are below.")
+            }
+            if !gameLogIsCurrent && !player.playerID.isEmpty {
+                // The game log is on its way, and may hold the season.
+                return .skeleton
+            }
+            return .message(statistics.message ?? "No season statistics are available for this player yet.")
+        }
+        if !loaded {
+            return .figures(placeholder: true)
+        }
+        return statistics.seasonState == .noFigures ? .noFigures : .figures(placeholder: false)
+    }
 
-            statisticsContent
-                .motionAnimation(Theme.Motion.stateChange, value: loaded)
-                .motionAnimation(Theme.Motion.stateChange, value: showsAllStats)
+    /// Whether the card opens on a stat group's label.
+    private var seasonCardLedByGroup: Bool {
+        switch seasonContent {
+        case .skeleton, .figures:
+            return true
+        case .loadFailed, .logTotals, .message, .noFigures:
+            return false
         }
     }
 
-    /// The seasons the splits feed offers, newest first. Picking one
-    /// reloads the season stats and the game log for it.
-    private var seasonPicker: some View {
-        Picker("Season", selection: $season) {
-            ForEach(seasons) { option in
-                Text(option.label)
-                    .tag(option.value)
+    private var statisticsSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
+            PageSectionHeader("Season Stats") {
+                // Whenever a season is known, even after a failed load
+                // (P8).
+                if !seasons.isEmpty {
+                    seasonMenu
+                }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("playerDetail.section")
+
+            card(ledByGroup: seasonCardLedByGroup) {
+                statisticsContent
+            }
+            .motionAnimation(Theme.Motion.stateChange, value: loaded)
+            .motionAnimation(Theme.Motion.stateChange, value: showsAllStats)
         }
-        .pickerStyle(.menu)
+    }
+
+    /// The seasons the splits feed offers, newest first, as a menu in the
+    /// section's heading. Picking one reloads the season stats and the game
+    /// log for it.
+    private var seasonMenu: some View {
+        let label: String = seasonLabel(season)
+        return Menu {
+            Picker("Season", selection: $season) {
+                ForEach(seasons) { option in
+                    Text(option.label)
+                        .tag(option.value)
+                }
+            }
+        } label: {
+            HStack(spacing: Theme.Grid.half) {
+                Text(label)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .imageScale(.small)
+                    .accessibilityHidden(true)
+            }
+            .font(Theme.Typography.headerLink.monospacedDigit())
+            .foregroundStyle(Theme.Palette.link)
+            .lineLimit(1)
+            .frame(minHeight: Theme.Layout.minimumHitTarget)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel(Text("Season"))
+        .accessibilityValue(Text(label))
         .accessibilityIdentifier("playerDetail.season")
     }
 
@@ -1217,11 +1649,11 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
     }
 
     /// The player's five most recent games in the season shown, fetched
-    /// only once the card scrolls into view, under a title that counts the
-    /// games it lists (P7).
-    private var gameLogCard: some View {
-        card {
-            cardTitle(gameLogCardTitle(shown: gameLog.loaded ? min(gameLog.rows.count, Self.gameLogLimit) : nil))
+    /// only once the section scrolls into view, under a heading that
+    /// counts the games it lists (P7).
+    private var gameLogSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
+            PageSectionHeader(gameLogCardTitle(shown: gameLog.loaded ? min(gameLog.rows.count, Self.gameLogLimit) : nil))
 
             PlayerGameLogView(
                 log: gameLog,
@@ -1231,6 +1663,10 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
                 onRetry: { gameLogAttempt += 1 }
             )
             .motionAnimation(Theme.Motion.stateChange, value: gameLog.loaded)
+            .padding(.horizontal, Theme.Layout.cardPadding)
+            .padding(.vertical, Theme.Grid.x1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentCard()
         }
         .onScrollVisibilityChange(threshold: 0.1) { visible in
             if visible {
@@ -1268,72 +1704,71 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
         gameLogIsCurrent ? gameLog.summedTotals : []
     }
 
+    /// The summed log's headline figures, four at most: the hero's chips.
+    private var logTotalChips: [PlayerSeasonStat] {
+        let headline = Set(gameLog.headlineColumns.map(\.id))
+        return Array(logTotals.filter { headline.contains($0.id) }.prefix(4))
+    }
+
+    /// Every other count in the summed log that isn't zero: the card's
+    /// rows.
+    private var logTotalRows: [PlayerSheetCell] {
+        let chipIDs = Set(logTotalChips.map(\.id))
+        return logTotals
+            .filter { !chipIDs.contains($0.id) }
+            .map { PlayerSheetCell.stat(title: $0.label, info: $0.display) }
+            .filter { !$0.isEmptyFigure }
+    }
+
     @ViewBuilder
     private var statisticsContent: some View {
-        if loaded && statistics.seasonState == .loadFailed {
-            // Not "No stats yet": the feed didn't answer (P8).
-            loadFailedState
-        } else if allCells.isEmpty {
-            if !loaded {
-                statisticsSkeleton
-            } else if !logTotals.isEmpty {
-                logTotalsBody
-            } else if gameLogIsCurrent && !gameLog.rows.isEmpty {
-                emptyMessage("Season totals aren't published yet. Recent games are below.")
-            } else if !gameLogIsCurrent && !player.playerID.isEmpty {
-                // The game log is on its way, and may hold the season.
-                statisticsSkeleton
-            } else {
-                emptyMessage(statistics.message ?? "No season statistics are available for this player yet.")
-            }
-        } else if loaded {
-            if statistics.seasonState == .noFigures {
-                noFiguresState
+        switch seasonContent {
+        case .loadFailed:
+            loadFailedRow
+        case .skeleton:
+            statisticsSkeleton
+        case .logTotals:
+            logTotalsBody
+        case .message(let text):
+            oneLine(text)
+        case .noFigures:
+            noFiguresState
+        case .figures(let placeholder):
+            if placeholder {
+                statisticsBody
+                    .loadingPlaceholder()
             } else {
                 statisticsBody
             }
-        } else {
-            // The placeholder line's layout, redacted, until the real one
-            // lands (D-7).
-            statisticsBody
-                .loadingPlaceholder()
         }
     }
 
-    /// The key statistics for the player's sport and position as tiles
-    /// (`featuredStatistics`), then the rest of the line in titled groups
-    /// of labelled rows, a rate with a bar in the team's accent. Zero rows,
-    /// and groups of nothing but, wait behind "Show all stats" at the end
-    /// (P2, `statGroups(excluding:)`).
+    /// The season's line in titled groups of labelled rows, a rate with a
+    /// bar in the team's accent, less the key statistics the hero's chips
+    /// already show. Zero rows, and groups of nothing but, wait behind
+    /// "Show all stats" at the end (P2, `statGroups(excluding:)`).
     private var statisticsBody: some View {
         let featured = statistics.featuredCells(for: player.featuredStatistics)
-        let wide = featured.filter { $0.feature.spansRow }.map { KeyStat($0) }
-        let tiles = featured.filter { !$0.feature.spansRow }.map { KeyStat($0) }
-        let groups = statistics.statGroups(excluding: featured)
+        var groups: PlayerSheetStatGroups = statistics.statGroups(excluding: featured)
+        if groups.all.isEmpty {
+            // Every figure is a chip above (a keeper's four from the
+            // athlete document): the card lists them in full rather than
+            // stand empty.
+            groups = statistics.statGroups(excluding: [])
+        }
         // The placeholder line, all zeros, keeps its full layout while the
         // real one loads.
-        let sections = showsAllStats || !loaded ? groups.all : groups.shown
-        return VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            if !wide.isEmpty || !tiles.isEmpty {
-                VStack(spacing: Theme.Spacing.s) {
-                    ForEach(Array(wide.enumerated()), id: \.offset) { _, stat in
-                        KeyStatTile(stat: stat)
-                    }
-
-                    if !tiles.isEmpty {
-                        keyStatGrid(tiles)
-                    }
-                }
-            }
-
+        let sections: [PlayerSheetGrid.Section] = showsAllStats || !loaded ? groups.all : groups.shown
+        let hidden: Int = groups.hiddenCount
+        return VStack(alignment: .leading, spacing: Theme.Layout.groupGap) {
             statSectionList(sections)
 
             if let message = statistics.message {
-                emptyMessage(message)
+                oneLine(message)
             }
 
-            if loaded && groups.hiddenCount > 0 {
-                showAllStatsButton(hidden: groups.hiddenCount)
+            if loaded && hidden > 0 {
+                showAllStatsLink(hidden: hidden)
             }
         }
     }
@@ -1345,11 +1780,11 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
         if groupsInTwoColumns && sections.count > 1 {
             LazyVGrid(
                 columns: Array(
-                    repeating: GridItem(.flexible(), spacing: Theme.Spacing.l, alignment: .top),
+                    repeating: GridItem(.flexible(), spacing: Theme.Layout.cardGap, alignment: .top),
                     count: 2
                 ),
                 alignment: .leading,
-                spacing: Theme.Spacing.l
+                spacing: Theme.Layout.groupGap
             ) {
                 ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                     statSection(section)
@@ -1364,46 +1799,26 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
 
     /// Opens, and closes again, the rows "Show all stats" holds back: the
     /// zeros, and the groups of nothing but (P2).
-    private func showAllStatsButton(hidden: Int) -> some View {
-        Button {
+    private func showAllStatsLink(hidden: Int) -> some View {
+        HeaderLink(
+            showsAllStats ? "Show fewer stats" : "Show all stats (\(hidden) more)",
+            showsChevron: false,
+            identifier: "playerDetail.showAllStats"
+        ) {
             showsAllStats.toggle()
-        } label: {
-            Text(showsAllStats ? "Show fewer stats" : "Show all stats (\(hidden) more)")
-                .font(Theme.Typography.body.weight(.semibold))
-                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.large)
-        .accessibilityIdentifier("playerDetail.showAllStats")
+        .frame(maxWidth: .infinity)
     }
 
-    /// The logged games summed (`logTotals`), under a line saying how many:
-    /// the log's headline figures as tiles, any other count that isn't zero
-    /// as a row.
+    /// The logged games summed (`logTotals`): a line saying how many, over
+    /// any count that isn't zero and isn't one of the hero's chips, as
+    /// rows.
     private var logTotalsBody: some View {
-        let totals = logTotals
-        let headline = Set(gameLog.headlineColumns.map(\.id))
-        let tiles = Array(totals.filter { headline.contains($0.id) }.prefix(4))
-        let tileIDs = Set(tiles.map(\.id))
-        let rows = totals
-            .filter { !tileIDs.contains($0.id) }
-            .map { PlayerSheetCell.stat(title: $0.label, info: $0.display) }
-            .filter { !$0.isEmptyFigure }
-        return VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+        let rows: [PlayerSheetCell] = logTotalRows
+        return VStack(alignment: .leading, spacing: Theme.Layout.groupGap) {
             Label(gameLogTotalsCaption(games: gameLog.rows.count), systemImage: "sum")
-                .font(Theme.Typography.footnote)
+                .font(Theme.Typography.metadata)
                 .foregroundStyle(Theme.Palette.metadata)
-
-            if !tiles.isEmpty {
-                keyStatGrid(tiles.map { stat in
-                    KeyStat(
-                        label: stat.abbreviation,
-                        spokenTitle: stat.label,
-                        cell: .stat(title: stat.label, info: stat.display)
-                    )
-                })
-            }
 
             if !rows.isEmpty {
                 statSection(PlayerSheetGrid.Section(title: nil, rows: [rows]))
@@ -1411,43 +1826,13 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
         }
     }
 
-    /// Key-stat tiles in as many columns as fit at `featureMinimumWidth`,
-    /// no more than there are tiles, and without a lone tile on a row of
-    /// its own (`PlayerSheetGrid.columnCount`). Adaptive until measured.
-    private func keyStatGrid(_ stats: [KeyStat]) -> some View {
-        LazyVGrid(columns: tileColumns(count: stats.count), spacing: Theme.Spacing.s) {
-            ForEach(Array(stats.enumerated()), id: \.offset) { _, stat in
-                KeyStatTile(stat: stat)
-            }
-        }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { width in
-            tileWidth = width
-        }
-    }
-
-    private func tileColumns(count: Int) -> [GridItem] {
-        let spacing = Theme.Spacing.s
-        guard tileWidth > 0, count > 0 else {
-            return [GridItem(.adaptive(minimum: featureMinimumWidth), spacing: spacing, alignment: .top)]
-        }
-        let fitting = Int((tileWidth + spacing) / (featureMinimumWidth + spacing))
-        let columns = min(count, PlayerSheetGrid.columnCount(fitting: fitting, cells: count))
-        return Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: max(columns, 1))
-    }
-
-    /// A group of the line under its title: each statistic a row on the
-    /// inset surface, its figure trailing.
+    /// A group of the line under its label, in sentence case: each
+    /// statistic a row on the inset surface, its figure trailing.
     private func statSection(_ section: PlayerSheetGrid.Section) -> some View {
-        let cells = Array(section.rows.joined())
-        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        let cells: [PlayerSheetCell] = Array(section.rows.joined())
+        return VStack(alignment: .leading, spacing: 0) {
             if let title = section.title {
-                Text(title)
-                    .font(Theme.Typography.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.Palette.metadata)
-                    .textCase(.uppercase)
-                    .accessibilityAddTraits(.isHeader)
+                GroupHeader(title)
             }
 
             VStack(spacing: 0) {
@@ -1458,44 +1843,42 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
                     StatRow(cell: cell, accent: accentColor)
                 }
             }
-            .padding(.horizontal, Theme.Spacing.m)
+            .padding(.horizontal, Theme.Layout.cardPadding)
             .background(Theme.Surface.insetCard, in: Theme.Radius.innerShape)
         }
     }
 
-    /// The season before the one shown, if the picker offers one: seasons
-    /// run newest first.
+    /// The season before the one shown, if the picker offers one.
     private var earlierSeason: AthleteSeason? {
-        guard let index = seasons.firstIndex(where: { $0.value == statisticsSeason }),
-              index + 1 < seasons.count
-        else { return nil }
-        return seasons[index + 1]
+        playerSheetEarlierSeason(than: statisticsSeason, in: seasons)
     }
 
     /// A season the player has no figures in (`hasNoFigures`), as a
     /// college line reads before tip-off or an injured pitcher's all year:
-    /// one short line in place of a grid of zeros, and for the current
-    /// season a way to the one before. The season picker above stays.
+    /// one short statement in place of a grid of zeros, and for the current
+    /// season a way to the one before. The sheet opens here only when no
+    /// earlier season has figures (`playerSheetOpeningFallback`); the
+    /// season menu above stays.
     private var noFiguresState: some View {
         let current = statisticsSeason == currentSeason
         let title: String = current ? "No stats yet this season" : "No stats for this season"
         let detail: String = current
             ? "Nothing has been recorded for this player so far this season."
             : "Nothing was recorded for this player that season."
-        let earlier = current ? earlierSeason : nil
-        return VStack(spacing: Theme.Spacing.m) {
-            VStack(spacing: Theme.Spacing.xs) {
+        let earlier: AthleteSeason? = current ? earlierSeason : nil
+        return VStack(spacing: Theme.Grid.x1) {
+            VStack(spacing: Theme.Grid.half) {
                 Image(systemName: "chart.bar.xaxis")
                     .font(.title2)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-                    .padding(.bottom, Theme.Spacing.xs)
+                    .padding(.bottom, Theme.Grid.half)
 
                 Text(title)
-                    .font(Theme.Typography.cardTitle)
+                    .font(Theme.Typography.headline)
 
                 Text(detail)
-                    .font(Theme.Typography.footnote)
+                    .font(Theme.Typography.metadata)
                     .foregroundStyle(Theme.Palette.metadata)
             }
             .multilineTextAlignment(.center)
@@ -1503,113 +1886,68 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
             .accessibilityIdentifier("playerDetail.noStats")
 
             if let earlier {
-                Button {
+                HeaderLink("Show \(earlier.label) Season", identifier: "playerDetail.earlierSeason") {
                     season = earlier.value
-                } label: {
-                    Text("Show \(earlier.label) Season")
                 }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("playerDetail.earlierSeason")
             }
         }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.s)
+        .padding(.vertical, Theme.Grid.x1)
         .frame(maxWidth: .infinity)
     }
 
     /// A season whose statistics didn't load: the fetch failed, or the feed
-    /// answered without its season list (P8). Says so, with a Retry that
-    /// fetches the season again (and the game log, if that failed too), and
-    /// keeps the way to the season before. The season picker above stays
-    /// whenever a season is known.
-    private var loadFailedState: some View {
-        let earlier = earlierSeason
-        return VStack(spacing: Theme.Spacing.m) {
-            VStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.title2)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                    .padding(.bottom, Theme.Spacing.xs)
+    /// answered without its season list (P8). One line saying so, with a
+    /// Retry that fetches the season again (and the game log, if that
+    /// failed too). The season menu above stays whenever a season is
+    /// known.
+    private var loadFailedRow: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Grid.x1))
+        return layout {
+            oneLine("Couldn't load this season's stats.")
+                .accessibilityIdentifier("playerDetail.loadFailed")
 
-                Text("Couldn't load this season's stats")
-                    .font(Theme.Typography.cardTitle)
-
-                Text("ESPN didn't send them just now. Check your connection, then try again.")
-                    .font(Theme.Typography.footnote)
-                    .foregroundStyle(Theme.Palette.metadata)
-            }
-            .multilineTextAlignment(.center)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("playerDetail.loadFailed")
-
-            Button {
+            HeaderLink("Retry", showsChevron: false, identifier: "playerDetail.retry") {
                 statisticsAttempt += 1
                 if gameLog.loadFailed {
                     gameLogAttempt += 1
                 }
-            } label: {
-                Label("Retry", systemImage: "arrow.clockwise")
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("playerDetail.retry")
-
-            if let earlier {
-                Button {
-                    season = earlier.value
-                } label: {
-                    Text("Show \(earlier.label) Season")
-                }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("playerDetail.earlierSeason")
             }
         }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.s)
-        .frame(maxWidth: .infinity)
     }
 
-    /// Stand-in key-stat tiles while a line with nothing to lay out yet
-    /// (football's, soccer's without roster totals) loads.
+    /// A stand-in group while a line with nothing to lay out yet loads.
     private var statisticsSkeleton: some View {
-        keyStatGrid(Array(
-            repeating: KeyStat(label: "STAT", spokenTitle: "Statistic", cell: .stat(title: "Statistic", info: "00.0")),
-            count: 4
-        ))
-        .loadingPlaceholder()
-    }
-
-    private func emptyMessage(_ message: String) -> some View {
-        Text(message)
-            .font(.subheadline.bold())
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.s)
-            .frame(maxWidth: .infinity, alignment: .center)
+        statSection(PlayerSheetGrid.Section(title: "Statistics", rows: [Self.skeletonStats.map(\.cell)]))
+            .loadingPlaceholder()
     }
 
     // MARK: About
 
     /// The biography facts with something in them, less "N/A"s and
-    /// Position (`aboutFacts`). With none left the About card is hidden.
+    /// Position (`aboutFacts`). With none left the About section is hidden.
     private var facts: [(title: String, info: String)] {
         player.about.aboutFacts
     }
 
     /// The facts as tiles, each with its symbol: two across at the default
     /// text size, one at the largest.
-    private var aboutCard: some View {
-        card {
-            cardTitle("About")
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
+            PageSectionHeader("About")
 
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: factMinimumWidth), spacing: Theme.Spacing.s, alignment: .top)],
-                alignment: .leading,
-                spacing: Theme.Spacing.s
-            ) {
-                ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
-                    FactTile(title: fact.title, value: fact.info)
+            card {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.adaptive(minimum: factMinimumWidth), spacing: Theme.Layout.groupGap, alignment: .top),
+                    ],
+                    alignment: .leading,
+                    spacing: Theme.Layout.groupGap
+                ) {
+                    ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                        FactTile(title: fact.title, value: fact.info)
+                    }
                 }
             }
         }
@@ -1618,7 +1956,7 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
 
 // MARK: - Cells
 
-/// What a key-stat tile shows: its short label ("Goals", "PPG"), what
+/// What a key-stat chip shows: its short label ("Goals", "PPG"), what
 /// VoiceOver calls it, and the cell its figure comes from.
 private struct KeyStat {
     var label: String
@@ -1632,44 +1970,25 @@ extension KeyStat {
     }
 }
 
-/// A key statistic: a large figure over its short label on the inset
-/// surface, without the accent dash it once had (P5): the section's bar
-/// carries the team. VoiceOver reads it as one element, "Goals, 7".
-private struct KeyStatTile: View {
+/// A key statistic on the hero: its figure over its short label on the
+/// hero chips' glass. VoiceOver reads it as one element, "Goals, 7".
+private struct HeroKeyStatChip: View {
     let stat: KeyStat
 
     var body: some View {
         let value = stat.cell.displayValue
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text(value)
-                .font(.system(.title, design: .rounded, weight: .bold).monospacedDigit())
-                .lineLimit(1)
-                // No further: half size read as a different figure from its
-                // neighbours. A hockey "17:15" still fits four across on a
-                // 375 pt phone at 0.7.
-                .minimumScaleFactor(0.7)
-
-            Text(stat.label)
-                .font(Theme.Typography.statLabel)
-                .foregroundStyle(Theme.Palette.metadata)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, Theme.Spacing.m)
-        .padding(.horizontal, Theme.Spacing.s + Theme.Spacing.xs / 2)
-        .background(Theme.Surface.insetCard, in: Theme.Radius.innerShape)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(stat.spokenTitle))
-        .accessibilityValue(Text(value))
+        HeroStatChip(figure: value, label: stat.label)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(stat.spokenTitle))
+            .accessibilityValue(Text(value))
     }
 }
 
 /// A season statistic as a row: its label leading, the figure trailing in
 /// tabular digits, a rate's bar in the team's accent beneath (only over
-/// enough attempts, P3), a card beside a booking. Stacked at
-/// accessibility sizes so neither truncates; VoiceOver reads label and
-/// figure as one element.
+/// enough attempts, P3), a card beside a booking. One row tall, or a step
+/// taller with a bar. Stacked at accessibility sizes so neither truncates;
+/// VoiceOver reads label and figure as one element.
 private struct StatRow: View {
     let cell: PlayerSheetCell
     let accent: Color
@@ -1678,34 +1997,38 @@ private struct StatRow: View {
 
     var body: some View {
         let value = cell.displayValue
+        let fraction: Double? = cell.barFraction
         let stacked = dynamicTypeSize.isAccessibilitySize
         let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.m))
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Grid.half))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Grid.x1))
+        VStack(alignment: .leading, spacing: Theme.Grid.x1) {
             layout {
-                HStack(spacing: Theme.Spacing.s) {
+                HStack(spacing: Theme.Grid.x1) {
                     if let glyph = cell.glyph {
                         BookingCardGlyph(glyph: glyph)
                     }
                     Text(cell.title)
+                        .font(Theme.Typography.body)
                 }
                 if !stacked {
-                    Spacer(minLength: Theme.Spacing.m)
+                    Spacer(minLength: Theme.Grid.x1)
                 }
                 Text(value)
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
+                    .font(Theme.Typography.rowFigure)
                     .multilineTextAlignment(stacked ? .leading : .trailing)
             }
 
-            if let fraction = cell.barFraction {
+            if let fraction {
                 StatPercentageView(fraction: fraction, color: accent)
             }
         }
-        .font(Theme.Typography.body)
-        .padding(.vertical, Theme.Spacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, Theme.Grid.x1)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: fraction == nil ? Theme.Layout.Row.single : Theme.Layout.Row.double,
+            alignment: .leading
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(cell.title))
         .accessibilityValue(Text(value))
@@ -1717,12 +2040,12 @@ private struct StatRow: View {
 private struct BookingCardGlyph: View {
     let glyph: PlayerStatGlyph
 
-    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 14
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = Theme.Grid.x2
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 2, style: .continuous)
+        Theme.Radius.badgeShape
             .fill(glyph == .yellowCard ? Color.yellow : Color.red)
-            .frame(width: height * 0.72, height: height)
+            .frame(width: height * 0.75, height: height)
             .rotationEffect(.degrees(8))
             .accessibilityHidden(true)
     }
@@ -1735,7 +2058,7 @@ private struct FactTile: View {
     let title: String
     let value: String
 
-    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = Theme.Grid.x3
 
     /// The value as shown: a nationality led by its flag.
     private var shownValue: String {
@@ -1746,23 +2069,23 @@ private struct FactTile: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.s) {
+        HStack(alignment: .top, spacing: Theme.Grid.x1) {
             Image(systemName: playerFactSymbol(title))
                 .font(Theme.Typography.body)
                 .foregroundStyle(.secondary)
                 .frame(width: iconWidth)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
                 Text(title)
-                    .font(Theme.Typography.caption)
+                    .font(Theme.Typography.label)
                     .foregroundStyle(Theme.Palette.metadata)
                 Text(shownValue)
-                    .font(Theme.Typography.body.weight(.semibold))
+                    .font(Theme.Typography.headline)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.m)
+        .padding(Theme.Layout.cardPadding)
         .background(Theme.Surface.insetCard, in: Theme.Radius.innerShape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title))

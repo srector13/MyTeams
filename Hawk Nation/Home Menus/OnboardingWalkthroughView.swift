@@ -97,6 +97,30 @@ enum OnboardingWalkthrough {
         }
     }
 
+    // MARK: The band
+
+    /// How much of the screen, from its top, the band behind a page's
+    /// sketch covers: a little over half, so the sketch leads and the
+    /// words under it still fit.
+    static let bandShare: CGFloat = 0.55
+
+    /// How much of the theme's accent the band's near-black base takes.
+    /// Never more than half: white ink reads at 4.5:1 or better on any
+    /// accent mixed that far in.
+    static let bandAccentShare = 0.45
+
+    /// The band's height on a screen `screenHeight` tall, bars included.
+    static func bandHeight(screenHeight: CGFloat) -> CGFloat {
+        max(screenHeight, 0) * bandShare
+    }
+
+    /// The band's colour for a theme's accent, as six hex digits: the
+    /// neutral hero's near-black (`Theme.HeroPalette.neutralFillHex`)
+    /// tinted with the accent, as Home's hero is with no game to feature.
+    static func bandFillHex(accentHex: String) -> String {
+        TeamColors.mixHex(Theme.HeroPalette.neutralFillHex, toward: accentHex, by: bandAccentShare)
+    }
+
     /// Whether the flow goes on to the teams step after the theme step:
     /// only with no team followed. Favorites restored from iCloud, or set
     /// by a UI test's launch (`FavoritesStore.launchFavoritesKey`), end the
@@ -213,47 +237,146 @@ struct OnboardingFlowView: View {
 
 /// The walkthrough's pages: swiped through, or stepped with Next; Get
 /// Started on the last, and Skip throughout, move on to the theme step.
+///
+/// Each page's sketch sits on one band of the theme's colour across the
+/// top of the screen, under the bar too (`OnboardingWalkthrough.bandShare`),
+/// as a hero does; its words are on the page beneath, which rises over
+/// the band's foot. The band stays put while the pages turn.
 struct OnboardingWalkthroughView: View {
     @Binding var page: OnboardingWalkthrough.Page
     let onNext: () -> Void
     let onSkip: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.brandTheme) private var brandTheme
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var settings = AdaptiveSettings()
+
+    init(page: Binding<OnboardingWalkthrough.Page>, onNext: @escaping () -> Void, onSkip: @escaping () -> Void) {
+        _page = page
+        self.onNext = onNext
+        self.onSkip = onSkip
+    }
+
+    /// The band's colours: the neutral hero's, in the theme being tried.
+    private var palette: Theme.HeroPalette {
+        Theme.HeroPalette(
+            fillHex: OnboardingWalkthrough.bandFillHex(accentHex: brandTheme.accentHex(scheme: colorScheme)),
+            scheme: colorScheme,
+            intensity: settings.ambientIntensity
+        )
+    }
+
     var body: some View {
+        let palette: Theme.HeroPalette = self.palette
+        let margin: CGFloat = Theme.Layout.screenMargin(sizeClass)
         NavigationStack {
-            TabView(selection: $page) {
-                ForEach(OnboardingWalkthrough.Page.allCases) { page in
-                    WalkthroughPageView(page: page, isCurrent: page == self.page)
-                        .tag(page)
-                }
+            GeometryReader { proxy in
+                pages(in: proxy, palette: palette)
             }
-            // The page dots are drawn below (`WalkthroughPageDots`): the
-            // system's current dot vanished on the light page (O2).
-            .tabViewStyle(.page(indexDisplayMode: .never))
             .background(Theme.Surface.content)
             .safeAreaBar(edge: .bottom) {
-                VStack(spacing: Theme.Spacing.l) {
+                VStack(spacing: Theme.Grid.x3) {
+                    // The page dots are drawn here (`WalkthroughPageDots`):
+                    // the system's current dot vanished on the light page
+                    // (O2).
                     WalkthroughPageDots(current: page)
 
-                    Button(action: onNext) {
-                        Text(page.buttonTitle)
-                            .frame(maxWidth: .infinity)
+                    OnboardingActionButton(page.buttonTitle, identifier: page.buttonIdentifier) {
+                        onNext()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-                    .accessibilityIdentifier(page.buttonIdentifier)
                 }
-                .padding(.horizontal, Theme.Spacing.l)
-                .padding(.vertical, Theme.Spacing.m)
+                .padding(.horizontal, margin)
+                .padding(.top, Theme.Grid.x1)
+                .padding(.bottom, Theme.Grid.x2)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
+                    // In the band's ink, not the accent, which is the
+                    // band's own hue.
                     Button("Skip", action: onSkip)
+                        .tint(palette.ink)
                         .accessibilityIdentifier("onboarding.walkthrough.skip")
                 }
             }
+            // The bar is over the band, so it takes the band's scheme.
+            .toolbarColorScheme(palette.barScheme, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
         }
+    }
+
+    /// The pages over the band. `proxy` measures the room between the bar
+    /// and the action below, and the bars' own heights, which together
+    /// are the screen the band takes its share of.
+    private func pages(in proxy: GeometryProxy, palette: Theme.HeroPalette) -> some View {
+        let insets: EdgeInsets = proxy.safeAreaInsets
+        let screenHeight: CGFloat = proxy.size.height + insets.top + insets.bottom
+        let bandHeight: CGFloat = OnboardingWalkthrough.bandHeight(screenHeight: screenHeight)
+        // In light mode the page rises over the band's foot with rounded
+        // corners, so the band runs on under them; in dark mode it ends
+        // where the page starts, having faded into it.
+        let backdropHeight: CGFloat = bandHeight + (palette.isDark ? 0 : Theme.Radius.page)
+        // What the band leaves a sketch, below the bar.
+        let sketchHeight: CGFloat = max(bandHeight - insets.top, 0)
+        let pageHeight: CGFloat = proxy.size.height
+        return TabView(selection: $page) {
+            ForEach(OnboardingWalkthrough.Page.allCases) { page in
+                WalkthroughPageView(
+                    page: page,
+                    isCurrent: page == self.page,
+                    sketchHeight: sketchHeight,
+                    pageHeight: pageHeight,
+                    palette: palette
+                )
+                .tag(page)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .background {
+            HeroBackdrop(palette: palette)
+                .frame(height: backdropHeight)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .ignoresSafeArea()
+        }
+    }
+}
+
+/// Onboarding's one action per step (Next, Get Started, Continue, Done):
+/// a full-width capsule of prominent glass in the theme's accent, its
+/// label in the ink that reads on that accent
+/// (`BrandTheme.accentInkHex(scheme:)`). 48 pt tall, growing with the
+/// text. Disable it from outside, as any button.
+struct OnboardingActionButton: View {
+    private let title: String
+    private let identifier: String
+    private let action: @MainActor () -> Void
+
+    @Environment(\.brandTheme) private var brandTheme
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = Theme.Layout.Control.full
+
+    init(_ title: String, identifier: String, action: @escaping @MainActor () -> Void) {
+        self.title = title
+        self.identifier = identifier
+        self.action = action
+    }
+
+    var body: some View {
+        let ink = Color(hexString: brandTheme.accentInkHex(scheme: colorScheme))
+        Button(action: action) {
+            Text(title)
+                .font(Theme.Typography.action)
+                // Disabled, the system greys the capsule: its own label
+                // colour reads there, the accent's ink might not.
+                .foregroundStyle(isEnabled ? AnyShapeStyle(ink) : AnyShapeStyle(.secondary))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(.glassProminent)
+        .buttonBorderShape(.capsule)
+        .tint(Color(hexString: brandTheme.accentHex(scheme: colorScheme)))
+        .frame(height: height)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -264,11 +387,11 @@ private struct WalkthroughPageDots: View {
     let current: OnboardingWalkthrough.Page
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
+        HStack(spacing: Theme.Grid.x1) {
             ForEach(OnboardingWalkthrough.Page.allCases) { page in
                 Capsule()
                     .fill(page == current ? Color.primary : Color(uiColor: .systemGray2))
-                    .frame(width: page == current ? 22 : 8, height: 8)
+                    .frame(width: page == current ? Theme.Grid.x3 : Theme.Grid.x1, height: Theme.Grid.x1)
             }
         }
         .motionAnimation(Theme.Motion.stateChange, value: current)
@@ -279,66 +402,112 @@ private struct WalkthroughPageDots: View {
 
 // MARK: - Page
 
-/// One page: a sketch of the screen it's about over its headline and
-/// caption. The sketch is decorative; the words say what it shows.
+/// One page: a sketch of the screen it's about, centred on the band, over
+/// its headline and caption on the page beneath. The sketch is
+/// decorative; the words say what it shows.
 private struct WalkthroughPageView: View {
     let page: OnboardingWalkthrough.Page
     /// Whether the page is the one in view, which starts its sketch's
     /// motion.
     let isCurrent: Bool
+    /// The band's height below the bar: the room the sketch is centred in.
+    let sketchHeight: CGFloat
+    /// The page's own height, between the bar and the action below.
+    let pageHeight: CGFloat
+    /// The band's colours, which the page under it takes its light from.
+    let palette: Theme.HeroPalette
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// The widest the sketch and the words run: a phone's width, or a
+    /// little more where there is room for it.
+    private var columnWidth: CGFloat {
+        sizeClass == .regular ? 480 : 384
+    }
 
     var body: some View {
-        // Scrolls only when the text is too large to fit; otherwise the
-        // sketch and words sit centred in the page rather than at its top.
-        GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: Theme.Spacing.xl) {
-                    sketch
-                        .frame(maxWidth: 380)
-                        // A picture of the app: it keeps its proportions at
-                        // the largest text sizes, where the words still grow.
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .accessibilityHidden(true)
+        let margin: CGFloat = Theme.Layout.screenMargin(sizeClass)
+        // Scrolls only when the text is too large to fit; then the page
+        // rises over the band, as a page does over its hero.
+        ScrollView {
+            VStack(spacing: 0) {
+                sketch
+                    .frame(maxWidth: columnWidth)
+                    // A picture of the app: it keeps its proportions at
+                    // the largest text sizes, where the words still grow.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .accessibilityHidden(true)
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, Theme.Grid.x2)
+                    .frame(maxWidth: .infinity, minHeight: sketchHeight)
 
-                    VStack(spacing: Theme.Spacing.s) {
-                        Text(page.headline)
-                            .font(.title2.weight(.bold))
-                            .accessibilityAddTraits(.isHeader)
-                        Text(page.caption)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                words
+                    .frame(maxWidth: columnWidth)
+                    .padding(.horizontal, margin)
+                    .padding(.vertical, Theme.Grid.x3)
+                    .frame(maxWidth: .infinity, minHeight: max(pageHeight - sketchHeight, 0), alignment: .top)
+                    .background {
+                        pageField
                     }
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 380)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, Theme.Spacing.l)
-                .padding(.top, Theme.Spacing.l)
-                .padding(.bottom, Theme.Spacing.xl)
-                .frame(minHeight: proxy.size.height)
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
+        .scrollBounceBehavior(.basedOnSize)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(page.accessibilityIdentifier)
     }
 
+    private var words: some View {
+        VStack(spacing: Theme.Grid.x1) {
+            Text(page.headline)
+                .screenTitleFont()
+                .foregroundStyle(Color.primary)
+                .accessibilityAddTraits(.isHeader)
+            Text(page.caption)
+                .font(Theme.Typography.body)
+                .foregroundStyle(Theme.Palette.metadata)
+        }
+        .multilineTextAlignment(.center)
+    }
+
+    /// The page under the band. In dark mode the band has faded into its
+    /// own page colour, so the page starts in it and there is no seam. In
+    /// light mode the page rises over the band with rounded corners, on
+    /// the theme's own faint field, where the caption's grey still reads.
+    @ViewBuilder
+    private var pageField: some View {
+        if colorScheme == .dark {
+            AmbientPage(.team(fillHex: palette.teamFillHex))
+        } else {
+            AmbientPage(.theme)
+        }
+    }
+
     /// The game page's hero on its own team colour, as Home draws it; the
     /// others' sketches on a content card, as a team page's sections are.
+    /// Each with a faint rim, which sets a dark card off from the band.
     @ViewBuilder
     private var sketch: some View {
         switch page {
         case .schedule:
             NextUpSketch()
+                .overlay { sketchRim }
         case .roster:
             RosterSketch()
-                .padding(Theme.Spacing.l)
+                .padding(Theme.Layout.cardPadding)
                 .contentCard()
+                .overlay { sketchRim }
         case .stats:
             StatsSketch(isCurrent: isCurrent)
-                .padding(Theme.Spacing.l)
+                .padding(Theme.Layout.cardPadding)
                 .contentCard()
+                .overlay { sketchRim }
         }
+    }
+
+    private var sketchRim: some View {
+        Theme.Radius.cardShape
+            .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
     }
 }
 
@@ -368,8 +537,9 @@ private enum SketchTeams {
     )
 }
 
-/// Home's Next Up hero as it looks (O1): the team's colour, both crests cut
-/// out on it (`CutoutCrest`), the countdown between them, the start and
+/// Home's Next Up hero as it looks (O1): the team's colour with the
+/// opponent's light behind its crest (`HeroBackdrop`), both crests cut out
+/// on it (`CutoutCrest`), the countdown between them, the start and
 /// channel beneath. Every word in the colour's ink, never the accent (F2).
 private struct NextUpSketch: View {
     private struct Unit: Identifiable, Sendable {
@@ -379,55 +549,74 @@ private struct NextUpSketch: View {
     }
 
     private static let countdown = [
-        Unit(value: "2", label: "DAYS"),
-        Unit(value: "4", label: "HRS"),
-        Unit(value: "18", label: "MIN"),
+        Unit(value: "2", label: "Days"),
+        Unit(value: "4", label: "Hrs"),
+        Unit(value: "18", label: "Min"),
     ]
 
-    @ScaledMetric(relativeTo: .title3) private var crestSize: CGFloat = 52
+    @ScaledMetric(relativeTo: .title3) private var crestSize: CGFloat = Theme.Layout.Crest.l
+    private var settings = AdaptiveSettings()
+
+    init() {}
 
     var body: some View {
         if let team = SketchTeams.chiefs {
-            let fillHex = TeamColors.fillHex(for: team)
-            VStack(spacing: Theme.Spacing.m) {
-                Text("Next up")
-                    .textCase(.uppercase)
-                    .font(.caption.weight(.heavy))
+            // The light appearance's hero in either: a picture of the
+            // app, which the band behind it already sets off.
+            let palette = Theme.HeroPalette(
+                fillHex: TeamColors.fillHex(for: team),
+                opponentHex: SketchTeams.chargers.colorHex,
+                scheme: .light,
+                intensity: settings.ambientIntensity
+            )
+            VStack(spacing: Theme.Grid.x2) {
+                HeroEyebrow("Next up")
 
-                HStack(alignment: .center, spacing: Theme.Spacing.s) {
-                    side(team, onHex: fillHex, isFavorite: true)
-                    HStack(spacing: Theme.Spacing.s) {
-                        ForEach(Self.countdown) { unit in
-                            VStack(spacing: 0) {
-                                Text(unit.value)
-                                    .font(.title2.weight(.heavy).monospacedDigit())
-                                Text(unit.label)
-                                    .font(.caption2.weight(.semibold))
-                            }
-                        }
-                    }
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                    side(SketchTeams.chargers, onHex: fillHex, isFavorite: false)
+                HStack(alignment: .center, spacing: Theme.Grid.x1) {
+                    side(team, onHex: palette.fillHex)
+                    countdownFigures
+                    side(SketchTeams.chargers, onHex: palette.fillHex)
                 }
 
                 Text("Sun · 8:25 PM · CBS")
-                    .font(Theme.Typography.footnote.weight(.semibold))
-                    .opacity(0.9)
+                    .font(Theme.Typography.metadata)
+                    .heroSecondaryInk()
             }
-            .foregroundStyle(TeamColors.ink(on: team))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Spacing.l)
-            .padding(.horizontal, Theme.Spacing.m)
-            .background(team.color, in: Theme.Radius.cardShape)
+            .padding(.vertical, Theme.Grid.x3)
+            .padding(.horizontal, Theme.Layout.cardPadding)
+            .heroPalette(palette)
+            .background {
+                // The opponent's crest sits lower in this card than in a
+                // full hero, and its light with it.
+                HeroBackdrop(palette: palette, glowEdge: .trailing, glowAnchor: UnitPoint(x: 1.04, y: 0.45))
+            }
+            .clipShape(Theme.Radius.cardShape)
         }
     }
 
-    private func side(_ team: TeamRef, onHex: String, isFavorite: Bool) -> some View {
-        VStack(spacing: Theme.Spacing.xs) {
+    private var countdownFigures: some View {
+        HStack(spacing: Theme.Grid.x1) {
+            ForEach(Self.countdown) { unit in
+                VStack(spacing: 0) {
+                    Text(unit.value)
+                        .font(Theme.Typography.figure)
+                    Text(unit.label)
+                        .eyebrowStyle()
+                        .heroSecondaryInk()
+                }
+            }
+        }
+        .lineLimit(1)
+        .layoutPriority(1)
+    }
+
+    private func side(_ team: TeamRef, onHex: String) -> some View {
+        VStack(spacing: Theme.Grid.half) {
             CutoutCrest(team: team, size: crestSize, onHex: onHex)
+            // A picture's label: it shrinks rather than truncates.
             Text(team.shortName)
-                .font(.subheadline.weight(isFavorite ? .bold : .semibold))
+                .font(Theme.Typography.rowEmphasized)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
@@ -442,18 +631,18 @@ private struct SketchHeader: View {
     let systemImage: String
     var team: TeamRef?
 
-    @Environment(\.brandTheme) private var brandTheme
-    @ScaledMetric(relativeTo: .title3) private var crestSize: CGFloat = 24
+    @ScaledMetric(relativeTo: .title2) private var crestSize: CGFloat = Theme.Layout.Crest.s
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
+        HStack(spacing: Theme.Grid.x1) {
             if let team {
                 TeamLogo(team: team, size: crestSize)
             } else {
                 Image(systemName: systemImage)
-                    .foregroundStyle(brandTheme.accentColor)
+                    .foregroundStyle(Theme.Palette.link)
             }
             Text(title)
+                .foregroundStyle(Color.primary)
             Spacer(minLength: 0)
         }
         .font(Theme.Typography.sectionTitle)
@@ -480,22 +669,23 @@ private struct RosterSketch: View {
     @Environment(\.brandTheme) private var brandTheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+        VStack(alignment: .leading, spacing: Theme.Grid.x1) {
             SketchHeader(title: "Roster", systemImage: "person.3.fill", team: SketchTeams.jayhawks)
 
             ForEach(Self.players) { player in
-                HStack(spacing: Theme.Spacing.m) {
+                HStack(spacing: Theme.Grid.x1) {
                     Text(player.number)
-                        .font(Theme.Typography.statLabel.monospacedDigit())
-                        .foregroundStyle(brandTheme.accentColor)
-                        .frame(width: 36, height: 36)
+                        .font(Theme.Typography.label)
+                        .foregroundStyle(Theme.Palette.link)
+                        .frame(width: Theme.Grid.x4, height: Theme.Grid.x4)
                         .background(brandTheme.accentColor.opacity(0.15), in: Circle())
 
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
                         Text(player.name)
-                            .font(Theme.Typography.cardTitle)
+                            .font(Theme.Typography.headline)
+                            .foregroundStyle(Color.primary)
                         Text(player.position)
-                            .font(Theme.Typography.footnote)
+                            .font(Theme.Typography.metadata)
                             .foregroundStyle(Theme.Palette.metadata)
                     }
                     .lineLimit(1)
@@ -503,7 +693,7 @@ private struct RosterSketch: View {
                     Spacer(minLength: 0)
 
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
+                        .font(Theme.Typography.label)
                         .foregroundStyle(.tertiary)
                 }
             }
@@ -551,38 +741,39 @@ private struct StatsSketch: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+        VStack(alignment: .leading, spacing: Theme.Grid.x2) {
             SketchHeader(title: "Stats", systemImage: "chart.bar.fill", team: SketchTeams.jayhawks)
 
-            HStack(spacing: Theme.Spacing.s) {
+            HStack(spacing: Theme.Grid.x1) {
                 ForEach(Self.figures) { figure in
-                    VStack(spacing: 2) {
+                    VStack(spacing: Theme.Grid.textPair) {
                         Text(figure.value)
-                            .font(Theme.Typography.statFigure)
-                            .foregroundStyle(brandTheme.accentColor)
+                            .font(Theme.Typography.figure)
+                            .foregroundStyle(Color.primary)
                         Text(figure.label)
-                            .font(Theme.Typography.statLabel)
+                            .font(Theme.Typography.label)
                             .foregroundStyle(Theme.Palette.metadata)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, Theme.Spacing.s)
+                    .padding(.vertical, Theme.Grid.x1)
                     .background(Theme.Surface.insetCard, in: Theme.Radius.innerShape)
                 }
             }
 
             ForEach(Self.bars) { bar in
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                VStack(alignment: .leading, spacing: Theme.Grid.half) {
                     HStack {
                         Text(bar.label)
-                            .font(Theme.Typography.footnote)
-                        Spacer(minLength: Theme.Spacing.s)
+                            .font(Theme.Typography.metadata)
+                            .foregroundStyle(Color.primary)
+                        Spacer(minLength: Theme.Grid.x1)
                         Text(bar.value)
-                            .font(Theme.Typography.statLabel.monospacedDigit())
+                            .font(Theme.Typography.label)
                             .foregroundStyle(Theme.Palette.metadata)
                     }
                     Capsule()
                         .fill(Color(uiColor: .tertiarySystemFill))
-                        .frame(height: 8)
+                        .frame(height: Theme.Grid.x1)
                         .overlay(alignment: .leading) {
                             GeometryReader { proxy in
                                 Capsule()

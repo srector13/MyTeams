@@ -8,8 +8,8 @@
 
 import SwiftUI
 
-/// One team's page: its roster, schedule, league standings, stat leaders
-/// and news.
+/// One team's page: its hero, then its schedule, league standings, stat
+/// leaders, news and roster.
 ///
 /// Everything that differs between teams comes from the `TeamRef` and its
 /// league's `LeagueDescriptor`. The only branch is on the league's sport,
@@ -39,13 +39,16 @@ struct TeamHomeView: View {
 /// `Home` mounts only the selected team's page. Each team's model is kept
 /// here, so a page that comes back shows what it had loaded at once and
 /// fetches only its schedule again, plus any feed past its time-to-live
-/// (`TeamModel.refreshExpiredFeeds`, A-3); so is its scroll offset, which the page
-/// restores. Deliberately not observable: nothing redraws when an entry is
-/// added or a scroll offset is recorded.
+/// (`TeamModel.refreshExpiredFeeds`, A-3); so are its scroll offset, which
+/// the page restores, and its hero's height, from which the page knows at
+/// its first frame how far that offset has collapsed the hero.
+/// Deliberately not observable: nothing redraws when an entry is added or
+/// a scroll offset is recorded.
 @MainActor
 final class TeamPages {
     private var models: [TeamRef.ID: AnyObject] = [:]
     private var scrollOffsets: [TeamRef.ID: CGFloat] = [:]
+    private var heroHeights: [TeamRef.ID: CGFloat] = [:]
 
     /// The team's model, made on first use.
     func model<Player: RosterPlayer>(
@@ -69,11 +72,22 @@ final class TeamPages {
         scrollOffsets[teamID] = offset
     }
 
+    /// How tall the team's hero was when its page last measured it, in
+    /// points; 0 before it has.
+    func heroHeight(for teamID: TeamRef.ID) -> CGFloat {
+        heroHeights[teamID] ?? 0
+    }
+
+    func setHeroHeight(_ height: CGFloat, for teamID: TeamRef.ID) {
+        heroHeights[teamID] = height
+    }
+
     /// Forgets every team but `teamIDs`, such as one just unfollowed.
     func retain(_ teamIDs: [TeamRef.ID]) {
         let kept = Set(teamIDs)
         models = models.filter { kept.contains($0.key) }
         scrollOffsets = scrollOffsets.filter { kept.contains($0.key) }
+        heroHeights = heroHeights.filter { kept.contains($0.key) }
     }
 }
 
@@ -100,9 +114,15 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
     /// a requested sheet.
     @State private var isOnScreen = false
 
-    /// Regular width (an iPad) lays the sections out in two columns under
+    /// Regular width (an iPad) lays the sections out in two columns over
     /// the roster (T10).
     @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// The game the hero's chip opened.
+    @State private var heroGame: Game?
+
+    /// Where that game's sheet zooms from: the chip (X-13).
+    @Namespace private var heroZoom
 
     /// Opens the player sheet asked for with this page, once the page is on
     /// screen and its roster lists the player; forgets one the roster
@@ -120,24 +140,26 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
 
     var body: some View {
         TeamHomeLayout {
-            roster
-
+            // What's on and where the team stands first; who plays for
+            // it last, where a long roster can't push the rest down.
             if sizeClass == .regular {
-                // Two columns under the full-width roster (T10): what's on
-                // and where the team stands, then its players and stories.
-                HStack(alignment: .top, spacing: Theme.Spacing.m) {
-                    VStack(spacing: Theme.Spacing.m) {
+                // Two columns over the full-width roster (T10): what's on
+                // and where the team stands, then its leaders and stories.
+                // A rail in a column stops at the column's edge.
+                HStack(alignment: .top, spacing: Theme.Grid.x3) {
+                    VStack(spacing: Theme.Layout.sectionGap) {
                         schedule
                         StandingsSection(model: model, team: team)
                     }
                     .frame(maxWidth: .infinity)
 
-                    VStack(spacing: Theme.Spacing.m) {
+                    VStack(spacing: Theme.Layout.sectionGap) {
                         LeadersSection(model: model, team: team)
                         NewsSection(model: model, teamColor: team.color)
                     }
                     .frame(maxWidth: .infinity)
                 }
+                .environment(\.teamPageRailMargin, 0)
             } else {
                 schedule
 
@@ -148,6 +170,8 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
 
                 NewsSection(model: model, teamColor: team.color)
             }
+
+            roster
         } header: {
             TeamPageHeader(
                 team: team,
@@ -158,8 +182,20 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
                     record: model.displayRecord(),
                     standings: model.standings,
                     scheduleLoaded: model.scheduleState == .loaded
-                )
+                ),
+                chip: TeamHeroChipContent(
+                    games: model.games,
+                    nextGame: model.nextGame,
+                    liveScores: model.liveScores,
+                    league: team.league
+                ),
+                openGame: { game in heroGame = game },
+                zoomNamespace: heroZoom
             )
+        }
+        .sheet(item: $heroGame) { game in
+            GameDetailView(game: game, team: team)
+                .zoomTransition(sourceID: game.id, in: heroZoom)
         }
         // `Home` mounts only the selected team's page, so this runs — and
         // polls — only while the team is selected: a new selection is a new
@@ -204,16 +240,18 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
 }
 
 extension TeamHomeContent {
-    /// The roster carousel, or the note for a sport without rosters.
+    /// The roster's rail, or the note for a sport without rosters.
     @ViewBuilder
     var roster: some View {
         if team.league.descriptor.kind == .other {
-            ContentUnavailableView(
-                "Not Supported Yet",
-                systemImage: "sportscourt",
-                description: Text("Rosters for this sport aren't supported yet.")
-            )
-            .contentCard()
+            VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
+                PageSectionHeader("Roster")
+                SectionStatusView(
+                    message: "Not Supported Yet",
+                    detail: "Rosters for this sport aren't supported yet."
+                )
+                .contentCard()
+            }
         } else {
             RosterSection(model: model) { player in
                 PlayerCard(player: player, state: model.sort, league: team.league, team: team)
@@ -225,14 +263,16 @@ extension TeamHomeContent {
         }
     }
 
-    /// The schedule carousel. The league's `RecordRule` decides how
-    /// abandoned and unflagged fixtures count in the record.
+    /// The schedule's rail, its cards straight on the page. The league's
+    /// `RecordRule` decides how abandoned and unflagged fixtures count in
+    /// the record.
     var schedule: some View {
         ScheduleSection(model: model) { game in
             GameView(
                 game: game,
                 team: team,
-                liveScore: model.liveScores[game.gameID]
+                liveScore: model.liveScores[game.gameID],
+                surface: .page
             )
         } detail: { game in
             GameDetailView(game: game, team: team)

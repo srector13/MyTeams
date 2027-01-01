@@ -8,10 +8,11 @@
 
 import Foundation
 
-// The player sheet's pure logic: which statistics lead the Season Stats
-// card, the rates worked out from a line's totals, a season summed from
-// the game log, and the About card's symbols and flags. Free functions and
-// plain types only, so the tests can call them off the main actor.
+// The player sheet's pure logic: which statistics lead it as the hero's
+// chips, how the hero frames the player's picture and lights it, the season
+// it opens on, the rates worked out from a line's totals, a season summed
+// from the game log, and the About card's symbols and flags. Free functions
+// and plain types only, so the tests can call them off the main actor.
 
 // MARK: - Key statistics
 
@@ -29,11 +30,12 @@ struct PlayerSheetFeaturedCell: Sendable {
 }
 
 extension PlayerSheetGrid {
-    /// The cells `features` name, in their order: `tiles` at most, plus any
-    /// that span a row. A feature is looked for in its `section` when it
-    /// names one (football's "Yards" is in Passing, Rushing and Receiving),
-    /// else in every section; one the grid lacks is skipped, so one list
-    /// can serve two stat lines. No cell is picked twice.
+    /// The cells `features` name, in their order, for the hero's chips:
+    /// `tiles` at most, plus any that span a row. A feature is looked for
+    /// in its `section` when it names one (football's "Yards" is in
+    /// Passing, Rushing and Receiving), else in every section; one the grid
+    /// lacks is skipped, so one list can serve two stat lines. No cell is
+    /// picked twice.
     func featuredCells(for features: [PlayerSheetFeature], tiles limit: Int = 4) -> [PlayerSheetFeaturedCell] {
         var used: Set<String> = []
         var tiles = 0
@@ -74,12 +76,13 @@ extension PlayerSheetGrid {
         return remaining
     }
 
-    /// The groups under the tiles (`remainingSections(excluding:)`), split
-    /// for "Show all stats" (P2): at first a group shows only its figures
-    /// that aren't zero or missing ("Own Goals 0", a reliever's "Wins 0"),
-    /// and a group with none of those doesn't show at all; the rest wait
-    /// behind the button. A grid that is all zeros never gets here: the
-    /// sheet says it has no figures (`hasNoFigures`).
+    /// The groups on the Season Stats card
+    /// (`remainingSections(excluding:)`), split for "Show all stats" (P2):
+    /// at first a group shows only its figures that aren't zero or missing
+    /// ("Own Goals 0", a reliever's "Wins 0"), and a group with none of
+    /// those doesn't show at all; the rest wait behind the link. A grid
+    /// that is all zeros never gets here: the sheet says it has no figures
+    /// (`hasNoFigures`).
     func statGroups(excluding featured: [PlayerSheetFeaturedCell]) -> PlayerSheetStatGroups {
         let all = remainingSections(excluding: featured)
         var shown: [Section] = []
@@ -126,12 +129,12 @@ extension PlayerSheetGrid {
 }
 
 /// The Season Stats card's groups: those shown at first, every one for
-/// "Show all stats", and how many rows the button would add.
+/// "Show all stats", and how many rows the link would add.
 struct PlayerSheetStatGroups: Sendable {
     var shown: [PlayerSheetGrid.Section]
     var all: [PlayerSheetGrid.Section]
 
-    /// The rows in `all` that `shown` leaves out: the button's "(5 more)".
+    /// The rows in `all` that `shown` leaves out: the link's "(5 more)".
     var hiddenCount: Int {
         func count(_ sections: [PlayerSheetGrid.Section]) -> Int {
             sections.reduce(0) { $0 + $1.rows.reduce(0) { $0 + $1.count } }
@@ -175,7 +178,7 @@ extension PlayerSheetCell {
         }
     }
 
-    /// The figure as a tile or row shows it: the feed's text, "N/A" for
+    /// The figure as a chip or row shows it: the feed's text, "N/A" for
     /// none, a rate as a whole percentage, or over fewer than
     /// `minimumBarAttempts` as its makes of its attempts ("0 of 3").
     var displayValue: String {
@@ -198,6 +201,144 @@ extension PlayerSheetCell {
         guard case .percentage(_, let progress, _) = self, progress.isFinite, !hasFewAttempts else { return nil }
         return min(max(progress, 0), 1)
     }
+}
+
+// MARK: - Hero
+
+/// How the sheet's hero frames the player's picture, by where it came from
+/// (`AthleteHeadshotSource`).
+enum PlayerHeroPortrait: Sendable, Equatable {
+    /// ESPN's cut-out, uncircled, standing over the name.
+    case cutout
+    /// A rectangular photo from another source, in a circle.
+    case circle
+    /// No photo: the player's number in a circle, never a silhouette.
+    case monogram
+
+    init(source: AthleteHeadshotSource) {
+        switch source {
+        case .loading, .espn:
+            self = .cutout
+        case .fallback:
+            self = .circle
+        case .searching, .missing:
+            self = .monogram
+        }
+    }
+}
+
+/// What the hero's monogram reads where there is no photo: the number
+/// ("#11"), or the player's initials where the feed gave none.
+func playerMonogram(number: String, name: String) -> String {
+    let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmed.isEmpty { return "#\(trimmed)" }
+    let words = name.split(whereSeparator: { $0.isWhitespace })
+    guard let first = words.first?.first else { return "" }
+    var initials = String(first)
+    if words.count > 1, let last = words.last?.first {
+        initials.append(last)
+    }
+    return initials.uppercased()
+}
+
+/// The height ESPN's cut-out is drawn at in the hero: up to `limit`
+/// points, no taller than its own pixels on this screen (so it is never
+/// scaled up), on the 8 pt grid. A 436-pixel headshot is 144 pt on a 3×
+/// phone and 216 pt on a 2× iPad.
+func playerCutoutHeight(pixelHeight: CGFloat, displayScale: CGFloat, limit: CGFloat = 220) -> CGFloat {
+    let sharp = pixelHeight / max(displayScale, 1)
+    return max((min(limit, sharp) / 8).rounded(.down) * 8, 8)
+}
+
+/// The opacity of the jersey number drawn large behind the hero, in the
+/// hero's ink: 0.08, or the most under that at which text in the same ink
+/// still reads at 4.5:1 where it crosses the number, on the hero's fill
+/// and on its foot. The Chiefs' red leaves room for 0.04.
+func playerWatermarkOpacity(fillHex: String, footHex: String, inkHex: String) -> Double {
+    for opacity in [0.08, 0.06, 0.04, 0.02] {
+        let reads = [fillHex, footHex].allSatisfy { ground in
+            let composite = TeamColors.compositeHex(inkHex, over: ground, opacity: opacity)
+            return (TeamColors.contrastRatio(inkHex, composite) ?? 0) >= TeamColors.minimumInkContrast
+        }
+        if reads { return opacity }
+    }
+    return 0
+}
+
+/// The light behind the hero's picture: the team's crest, blurred, blended
+/// into the team colour. It lightens where the colour has room to gain
+/// lightness under its ink (`TeamColors.maxLift`), less the less room
+/// there is, and darkens where it has almost none, as the Chiefs' red
+/// under white.
+struct PlayerCrestGlow: Equatable, Sendable {
+    enum Blend: Equatable, Sendable {
+        case softLight
+        case plusLighter
+        case multiply
+    }
+
+    var blend: Blend
+    var opacity: Double
+
+    /// The lift under which the glow darkens instead.
+    static let minimumHeadroom = 0.05
+    /// The lift from which the glow is at full strength.
+    static let fullHeadroom = 0.15
+
+    /// - Parameters:
+    ///   - fillHex: the hero's fill as drawn (`Theme.HeroPalette.fillHex`).
+    ///   - inkHex: the hero's ink.
+    ///   - dark: whether the dark colour scheme is on screen.
+    init(fillHex: String, inkHex: String, dark: Bool) {
+        let headroom = TeamColors.maxLift(fill: fillHex, ink: inkHex)
+        if headroom < Self.minimumHeadroom {
+            blend = .multiply
+            opacity = 0.2
+        } else {
+            let share = min(headroom / Self.fullHeadroom, 1)
+            blend = dark ? .plusLighter : .softLight
+            opacity = (dark ? 0.35 : 0.3) * share
+        }
+    }
+}
+
+/// `items` in rows of `across`, the last one shorter where they don't
+/// divide: the hero's chips, four to a row or two at the largest text.
+func playerSheetRows<Item>(_ items: [Item], across: Int) -> [[Item]] {
+    let width = max(across, 1)
+    return stride(from: 0, to: items.count, by: width).map { start in
+        Array(items[start ..< min(start + width, items.count)])
+    }
+}
+
+// MARK: - Seasons
+
+/// The season before `season` in `seasons`, which run newest first; `nil`
+/// for the oldest, or for a season the list lacks.
+func playerSheetEarlierSeason(than season: String, in seasons: [AthleteSeason]) -> AthleteSeason? {
+    guard let index = seasons.firstIndex(where: { $0.value == season }),
+          index + 1 < seasons.count
+    else { return nil }
+    return seasons[index + 1]
+}
+
+/// The season a sheet opens on in place of the feed's `current` one, when
+/// that has nothing in it yet (`PlayerSheetSeasonState.noFigures`) and
+/// there is one before it: last season's numbers rather than "No stats
+/// yet". `nil` leaves the sheet on the current season.
+func playerSheetOpeningFallback(
+    current: String,
+    seasons: [AthleteSeason],
+    state: PlayerSheetSeasonState
+) -> AthleteSeason? {
+    guard state == .noFigures else { return nil }
+    return playerSheetEarlierSeason(than: current, in: seasons)
+}
+
+/// The hero's note over an earlier season's numbers, by the seasons'
+/// labels: "2025 season · 2026 not started".
+func playerSeasonFallbackNote(shown: String, current: String) -> String {
+    "\(shown) season · \(current) not started"
 }
 
 // MARK: - Positions

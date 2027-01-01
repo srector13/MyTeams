@@ -8,110 +8,66 @@
 
 import SwiftUI
 
-/// The placeholder card shown in the news feed before it has loaded.
+/// The placeholder shown in a news list before it has loaded: a story
+/// row's thumbnail and lines as skeleton blocks.
 struct LoadingNewsView: View {
-    @ScaledMetric(relativeTo: .body) private var thumbnailSize = NewsView.baseThumbnailSize
+    @ScaledMetric(relativeTo: .headline) private var thumbnailSize = Theme.Layout.thumbnail
+    @ScaledMetric(relativeTo: .headline) private var lineHeight: CGFloat = 16
 
     var body: some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .top, spacing: Theme.Grid.x2) {
             LoadingView()
                 .frame(width: thumbnailSize, height: thumbnailSize)
-                .clipShape(Theme.Radius.innerShape)
+                .clipShape(Theme.Radius.smallShape)
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: Theme.Grid.x1) {
                 LoadingView()
-                    .frame(width: 40, height: 10)
+                    .frame(height: lineHeight)
                 LoadingView()
-                    .frame(height: 15)
+                    .frame(height: lineHeight)
+                    .padding(.trailing, Theme.Grid.x5)
                 LoadingView()
-                    .frame(height: 15)
-                    .padding(.trailing, 40)
-                LoadingView()
-                    .frame(height: 15)
-                LoadingView()
-                    .frame(height: 15)
-                LoadingView()
-                    .frame(width: 40, height: 10)
+                    .frame(width: 120, height: lineHeight)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// One article in a team's news feed: thumbnail, outlet, headline, summary and
-/// date.
+/// One article in a team's news list, as a full story row
+/// (`NewsStoryRow`): its thumbnail, the headline, the summary, and one
+/// source line, with the team's crest where the list is a team's own.
 ///
 /// The row sizes to its text (N-1). At accessibility text sizes the
 /// thumbnail moves above the text, which then gets the row's full width.
 struct NewsView: View {
     /// The thumbnail's side at the default text size, in points.
-    static let baseThumbnailSize: CGFloat = 125
+    static let baseThumbnailSize: CGFloat = Theme.Layout.largeThumbnail
 
     var article: News
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    @ScaledMetric(relativeTo: .body) private var thumbnailSize = NewsView.baseThumbnailSize
-
-    private var stacksThumbnail: Bool { dynamicTypeSize.isAccessibilitySize }
+    /// The team whose page lists the story, for its source line's crest
+    /// and name; `nil` leaves the outlet and the story's age alone.
+    var team: TeamRef? = nil
+    /// The hairline under the row, which a list's last row leaves out.
+    var showsDivider = true
 
     var body: some View {
-        let layout = stacksThumbnail
-            ? AnyLayout(VStackLayout(alignment: .leading))
-            : AnyLayout(HStackLayout(alignment: .top))
-
-        layout {
-            // A clear frame carries the size, so a filled image can't widen
-            // the row; the image and its shade are drawn over it.
-            Color.clear
-                .frame(width: stacksThumbnail ? nil : thumbnailSize, height: thumbnailSize)
-                .frame(maxWidth: stacksThumbnail ? CGFloat.infinity : nil)
-                .overlay {
-                    RemoteImage(url: article.urlToImage) {
-                        RemoteImagePlaceholder()
-                    }
-                    .scaledToFill()
+        NewsStoryRow(
+            headline: article.title,
+            summary: article.articleDescription,
+            imageURL: article.urlToImage,
+            thumbnailSize: Self.baseThumbnailSize,
+            showsDivider: showsDivider,
+            action: nil
+        ) {
+            if let team {
+                CrestByline(team: team.shortName, detail: TeamPageNews.byline(for: article)) { size in
+                    TeamLogo(team: team, size: size)
                 }
-                // Darkens the foot of the thumbnail so light images still
-                // separate from the card beneath them.
-                .overlay {
-                    LinearGradient(
-                        colors: [.clear, .black],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .opacity(0.2)
-                }
-                // Nested in the news section's card (X-4).
-                .clipShape(Theme.Radius.innerShape)
-
-            VStack(alignment: .leading, spacing: 5) {
-                // Not `.primary` at half opacity, so they take Increase
-                // Contrast (N-2); the small grey lines in the readable
-                // metadata grey (F1).
-                Text(article.source)
-                    .foregroundStyle(Theme.Palette.metadata)
-                    .font(.caption2)
-                Text(article.title)
-                    .foregroundStyle(.primary)
-                    .font(Theme.Typography.cardTitle)
-                // The feed's byline, where it gives one.
-                if let author = article.author {
-                    Text(author)
-                        .foregroundStyle(Theme.Palette.metadata)
-                        .font(.caption)
-                        .lineLimit(1)
-                }
-                Text(article.articleDescription ?? "")
-                    .foregroundStyle(.secondary)
-                    .font(.subheadline)
-                    .lineLimit(3)
-                Text(article.publishedAt, format: .dateTime.month().day().year())
-                    .foregroundStyle(Theme.Palette.metadata)
-                    .font(.caption2)
+            } else {
+                PlainByline(TeamPageNews.byline(for: article))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

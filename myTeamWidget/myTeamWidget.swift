@@ -266,11 +266,11 @@ struct ScheduleTile: View {
     var diagnostics: String? = nil
 
     var body: some View {
-        VStack(spacing: 1) {
+        VStack(spacing: Theme.Grid.textPair) {
             Text(game.teamName)
-                .font(Theme.Typography.cardTitle)
+                .font(Theme.Typography.headline)
                 .widgetAccentable()
-                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.horizontal, Theme.Grid.x2)
 
             // With no game to show, the followed team's own crest stands
             // with the one-line notice (B-16).
@@ -295,6 +295,8 @@ struct ScheduleTile: View {
                     }
                 }
             }
+            // A step under the medium tile's 13 pt: the small tile has the
+            // height for the crest and three lines only at 12.
             .font(Theme.Typography.caption)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
@@ -325,26 +327,26 @@ struct MediumScheduleTile: View {
     var diagnostics: String? = nil
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
+        HStack(spacing: Theme.Grid.x1) {
             crest
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            VStack(alignment: .leading, spacing: Theme.Grid.half) {
                 // The matchup, as the Lock Screen's rectangular widget
                 // reads it: the followed team, then "vs" the opponent.
                 if let message = game.message {
                     // No game to show: the followed team, and one line.
                     Text(game.team.shortName)
-                        .font(Theme.Typography.cardTitle)
+                        .font(Theme.Typography.headline)
                         .widgetAccentable()
                     Text(message)
-                        .font(Theme.Typography.footnote)
+                        .font(Theme.Typography.metadata)
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(game.team.shortName)
-                            .font(Theme.Typography.statLabel)
+                            .font(Theme.Typography.label)
                         Text("vs \(game.teamName)")
-                            .font(Theme.Typography.cardTitle)
+                            .font(Theme.Typography.headline)
                             .widgetAccentable()
                     }
                     VStack(alignment: .leading, spacing: 0) {
@@ -354,7 +356,7 @@ struct MediumScheduleTile: View {
                             Text(channel)
                         }
                     }
-                    .font(Theme.Typography.footnote)
+                    .font(Theme.Typography.metadata)
                 }
                 if let line = TileNote.line(game.note, diagnostics) {
                     TileNote(note: line)
@@ -390,9 +392,13 @@ struct MediumScheduleTile: View {
 }
 
 /// The caption-sized line under a tile's content: the age of a kept copy, or
-/// the App Group being unreachable (`WidgetGame.note`).
+/// the App Group being unreachable (`WidgetGame.note`). A step fainter than
+/// the fixture above it, as far as its ink still reads on the team colour
+/// (`TileBackdrop` sets how far).
 struct TileNote: View {
     var note: String
+
+    @Environment(\.tileNoteOpacity) private var opacity
 
     /// The note, then the diagnostics, on one caption.
     static func line(_ note: String?, _ diagnostics: String?) -> String? {
@@ -405,7 +411,19 @@ struct TileNote: View {
             .font(.caption2)
             .lineLimit(2)
             .minimumScaleFactor(0.7)
-            .opacity(0.8)
+            .opacity(opacity)
+    }
+}
+
+/// How faint a tile's note is drawn (`TileNote`).
+private struct TileNoteOpacityKey: EnvironmentKey {
+    static let defaultValue: Double = WidgetTeamLight.tintedNoteOpacity
+}
+
+extension EnvironmentValues {
+    fileprivate var tileNoteOpacity: Double {
+        get { self[TileNoteOpacityKey.self] }
+        set { self[TileNoteOpacityKey.self] = newValue }
     }
 }
 
@@ -417,21 +435,80 @@ struct TileNote: View {
 /// only; the system drops it in the tinted modes (§5.4), which is why the
 /// tiles draw their identity in the content layer. The Lock Screen
 /// accessories keep their own clear background (`AccessoryEntryView`).
+///
+/// In full colour the team colour deepens towards the tile's foot
+/// (`WidgetTeamLight`), a still, fainter version of the light the app's
+/// heroes are drawn in; flat under Reduce Transparency and Increase
+/// Contrast. The tinted modes get the flat colour they always did, for the
+/// system to drop.
 private struct TileBackdrop: ViewModifier {
     var game: WidgetGame
     var renderingMode: WidgetRenderingMode
 
+    @Environment(\.colorScheme) private var colorScheme
+    private var settings = AdaptiveSettings()
+
+    init(game: WidgetGame, renderingMode: WidgetRenderingMode) {
+        self.game = game
+        self.renderingMode = renderingMode
+    }
+
     func body(content: Content) -> some View {
         content
             .modifier(TileInk(team: game.team, renderingMode: renderingMode))
-            .padding(Theme.Spacing.s)
+            .environment(\.tileNoteOpacity, noteOpacity)
+            .padding(Theme.Grid.x1)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background { watermark }
             // Widgets must declare their own background; without this the
             // system draws them on a default light surface.
             .containerBackground(for: .widget) {
-                game.teamColor
+                backdrop
             }
+    }
+
+    /// The team colour, as `TileInk` reads its ink against.
+    private var fillHex: String {
+        TeamColors.fillHex(for: game.team)
+    }
+
+    /// The ink `TileInk` draws the content in, in full colour.
+    private var inkHex: String {
+        TeamColors.inkHex(on: fillHex, alternate: game.team.alternateColorHex)
+    }
+
+    /// The colour the tile deepens to at its foot; `fillHex` when flat.
+    private var footHex: String {
+        WidgetTeamLight.footHex(
+            fill: fillHex,
+            ink: inkHex,
+            scheme: colorScheme,
+            intensity: settings.ambientIntensity
+        )
+    }
+
+    private var noteOpacity: Double {
+        renderingMode == .fullColor
+            ? WidgetTeamLight.noteOpacity(fill: fillHex, foot: footHex, ink: inkHex)
+            : WidgetTeamLight.tintedNoteOpacity
+    }
+
+    @ViewBuilder
+    private var backdrop: some View {
+        if renderingMode == .fullColor {
+            let fill = Color(hexString: fillHex)
+            LinearGradient(
+                stops: [
+                    Gradient.Stop(color: fill, location: 0),
+                    Gradient.Stop(color: fill, location: WidgetTeamLight.holdFraction),
+                    Gradient.Stop(color: Color(hexString: footHex), location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        } else {
+            game.teamColor
+        }
     }
 
     /// The followed team's crest, faint behind the fixture. In the tinted
@@ -508,7 +585,7 @@ struct NoTeamView: View {
             } else if family == .accessoryRectangular {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(missing.title)
-                        .font(.headline)
+                        .font(Theme.Typography.headline)
                         .widgetAccentable()
                     Text(missing.detail)
                         .foregroundStyle(.secondary)
@@ -527,13 +604,13 @@ struct NoTeamView: View {
     }
 
     private var tile: some View {
-        VStack(spacing: Theme.Spacing.xs) {
+        VStack(spacing: Theme.Grid.half) {
             Image(systemName: missing.isSharingProblem ? "exclamationmark.triangle" : "plus.circle")
-                .font(.title)
+                .font(.title2)
                 .widgetAccentable()
                 .accessibilityHidden(true)
             Text(missing.title)
-                .font(Theme.Typography.cardTitle)
+                .font(Theme.Typography.headline)
                 .widgetAccentable()
             Text(missing.detail)
                 .font(Theme.Typography.caption)
@@ -542,11 +619,14 @@ struct NoTeamView: View {
             if let diagnostics {
                 // What this process was signed with, which store it chose
                 // and what it read, to compare with the app's Settings.
+                // A text style, so it follows Dynamic Type; it shrinks to
+                // fit its eight lines before any of them is cut.
                 Text(diagnostics.lines.joined(separator: "\n"))
-                    .font(.system(size: 8))
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(8)
+                    .minimumScaleFactor(0.7)
             } else if missing.isSharingProblem {
                 // Which store the install was signed with, so the reader
                 // (and a bug report) can tell a missing group from one the
@@ -560,7 +640,7 @@ struct NoTeamView: View {
         .lineLimit(2)
         .minimumScaleFactor(0.7)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(Theme.Spacing.s)
+        .padding(Theme.Grid.x1)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .containerBackground(.fill.tertiary, for: .widget)
     }
@@ -585,7 +665,7 @@ private struct AccessoryEntryView: View {
                 // as the team name is on the rectangular widget.
                 ZStack {
                     AccessoryWidgetBackground()
-                    VStack(spacing: 1) {
+                    VStack(spacing: Theme.Grid.textPair) {
                         Text(entry.tempGame.teamName)
                             .font(.caption2.weight(.semibold))
                             .widgetAccentable()
@@ -602,13 +682,13 @@ private struct AccessoryEntryView: View {
                     .minimumScaleFactor(0.5)
                     // A fixed circle: the text scales only a little.
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                    .padding(Theme.Spacing.xs)
+                    .padding(Theme.Grid.half)
                     .accessibilityElement(children: .combine)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(entry.followedTeam)
-                        .font(.headline)
+                        .font(Theme.Typography.headline)
                         .widgetAccentable()
                     if let message = entry.tempGame.message {
                         Text(message)

@@ -245,10 +245,33 @@ struct AlertsTeamRowStatus: Equatable, Sendable {
 /// The value Settings' Alerts row shows (S1): "On" once notifications are
 /// allowed and a followed team sends alerts, "Off" otherwise; `nil` until
 /// the permission has been read.
+///
+/// While the system holds every alert back, the row says so under its
+/// title (`note(permission:)`) and offers to turn notifications on in
+/// place (`turnOnAction(permission:)`), rather than leaving it to "Off".
 enum AlertsSummary {
     static func value(permission: AlertPermission?, anyTeamOn: Bool) -> String? {
         guard let permission else { return nil }
         return !permission.blocksAlerts && anyTeamOn ? "On" : "Off"
+    }
+
+    /// The row's own button while notifications are off.
+    static let turnOnTitle = "Turn On"
+
+    /// "Notifications are off" while the system holds every alert back,
+    /// never allowed yet or turned off; `nil` once they're allowed, and
+    /// until the permission has been read.
+    static func note(permission: AlertPermission?) -> String? {
+        guard let permission, permission.blocksAlerts else { return nil }
+        return AlertsStatusRow.notificationsOffTitle
+    }
+
+    /// What Turn On does: asks, or once declined opens Settings, as the
+    /// alerts screen's banner does (`AlertsStatusRow.notifications`).
+    /// `nil` where there is nothing to turn on.
+    static func turnOnAction(permission: AlertPermission?) -> AlertsSettingsAction? {
+        guard let permission, permission.blocksAlerts else { return nil }
+        return AlertsStatusRow.notifications(permission).action
     }
 }
 

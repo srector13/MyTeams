@@ -174,9 +174,9 @@ struct MyDayView: View {
         if entry.needsTeam {
             NoTeamView(family: family, missing: entry.missing, diagnostics: entry.diagnostics)
         } else {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            VStack(alignment: .leading, spacing: Theme.Grid.half) {
                 Text("My Day")
-                    .font(Theme.Typography.cardTitle)
+                    .font(Theme.Typography.headline)
                     .widgetAccentable()
                 if let note = TileNote.line(entry.note, entry.diagnostics?.compact) {
                     Text(note)
@@ -186,7 +186,7 @@ struct MyDayView: View {
                 if entry.rows.isEmpty {
                     Spacer()
                     Text(entry.message ?? DayTimelines.noGamesMessage)
-                        .font(Theme.Typography.caption)
+                        .font(Theme.Typography.metadata)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                     Spacer()
@@ -203,7 +203,7 @@ struct MyDayView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            .padding(Theme.Spacing.s)
+            .padding(Theme.Grid.x1)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .containerBackground(.fill.tertiary, for: .widget)
         }
@@ -224,27 +224,32 @@ private struct DayRowView: View {
     var row: DayEntry.Row
     var renderingMode: WidgetRenderingMode
 
+    /// The row's two heavier lines, a step under the app's rows (15 and 17
+    /// pt) so that six rows, and a long matchup beside its status, still
+    /// fit the large family.
+    private static let matchupFont = Font.footnote.weight(.semibold)
+    private static let scoreFont = Font.footnote.weight(.bold).monospacedDigit()
+
     var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
+        HStack(spacing: Theme.Grid.x1) {
             crest(row.teamCrest)
             VStack(alignment: .leading, spacing: 0) {
                 Text("\(row.row.team.shortName) vs \(row.row.opponentName)")
-                    .font(Theme.Typography.footnote.weight(.semibold))
+                    .font(Self.matchupFont)
                 if let channel = row.row.channel {
                     Text(channel)
                         .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            Spacer(minLength: Theme.Spacing.xs)
+            Spacer(minLength: Theme.Grid.half)
             VStack(alignment: .trailing, spacing: 0) {
                 if let score = row.row.score {
                     Text(score)
-                        .font(Theme.Typography.footnote.weight(.bold))
-                        .monospacedDigit()
+                        .font(Self.scoreFont)
                 }
                 Text(row.row.status)
-                    .font(Theme.Typography.caption)
+                    .font(Theme.Typography.label)
                     .foregroundStyle(
                         row.row.kind == .live && renderingMode == .fullColor
                             ? AnyShapeStyle(Color.red)
@@ -272,7 +277,7 @@ private struct DayRowView: View {
                 Color.clear
             }
         }
-        .frame(width: 28, height: 28)
+        .frame(width: Theme.Layout.Crest.s, height: Theme.Layout.Crest.s)
         .accessibilityHidden(true)
     }
 }

@@ -8,24 +8,17 @@
 
 import SwiftUI
 
-/// The heading above each section of a team page: an icon, a title, and
-/// whatever controls or figures belong on the right.
+/// A section's heading in its earlier call shape, for the code that still
+/// names one: drawn as `PageSectionHeader` draws it, the title in primary
+/// ink with whatever controls or links belong on the right. The symbol is
+/// no longer drawn.
 struct SectionHeader<Accessory: View>: View {
     let systemImage: String
     let title: String
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        HStack {
-            Image(systemName: systemImage)
-                .foregroundStyle(.secondary)
-
-            Text(title)
-                .font(Theme.Typography.sectionTitle)
-                .foregroundStyle(.secondary)
-
-            Spacer()
-
+        PageSectionHeader(title) {
             accessory
         }
     }
@@ -51,10 +44,10 @@ struct FollowedMarker: View {
     }
 }
 
-/// A menu in a section header, drawn as a standard glass circle button at
-/// least 44 pt across (T-1). A header's menus go in one
-/// `GlassEffectContainer(spacing: Theme.Spacing.s)` so they read as a
-/// cluster and share a sampling pass (§5.2).
+/// A menu in a section header that filters or sorts the section in place:
+/// its symbol in the link colour on a small opaque circle, 32 pt across in
+/// a 44 pt touch target, as `HeaderControlLabel` draws a worded one. Not
+/// glass: it is a control in the page, and glass is for chrome.
 struct SectionHeaderMenu<Content: View>: View {
     /// What the menu does, for VoiceOver ("Sort roster").
     let title: String
@@ -62,46 +55,61 @@ struct SectionHeaderMenu<Content: View>: View {
     let identifier: String
     @ViewBuilder var content: Content
 
-    /// Grows with the header's text, never below the 44 pt minimum.
-    @ScaledMetric(relativeTo: .body) private var diameter: CGFloat = 44
+    /// The circle as drawn, which grows with the header's text.
+    @ScaledMetric(relativeTo: .subheadline) private var diameter: CGFloat = Theme.Layout.Control.pill
 
     var body: some View {
         Menu {
             content
         } label: {
             Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.primary)
+                .font(Theme.Typography.headerLink)
+                .foregroundStyle(Theme.Palette.link)
                 .frame(width: diameter, height: diameter)
-                .contentShape(.circle)
+                .background(Theme.Surface.contentCard, in: Circle())
+                .frame(minWidth: Theme.Layout.minimumHitTarget, minHeight: Theme.Layout.minimumHitTarget)
+                .contentShape(.rect)
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        .glassChrome(in: Circle(), interactive: true)
         .accessibilityLabel(title)
         .accessibilityIdentifier(identifier)
     }
 }
 
-/// Stands in for a section's cards when it has none to show: either the feed
-/// answered with nothing, or it could not be reached and `retry` is offered.
+/// Stands in for a section's content when it has none to show: either the
+/// feed answered with nothing, or it could not be reached and `retry` is
+/// offered. The one pattern every section's empty and failed states take:
+/// the message as a headline, a line of `detail` where there is more to
+/// say, and the retry beneath.
 struct SectionStatusView: View {
     let message: String
+    /// A quieter line under the message.
+    var detail: String? = nil
     var retry: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Grid.x1) {
             Text(message)
-                .font(.subheadline.bold())
-                .foregroundStyle(.secondary)
+                .font(Theme.Typography.headline)
+                .foregroundStyle(Color.primary)
                 .multilineTextAlignment(.center)
+
+            if let detail {
+                Text(detail)
+                    .font(Theme.Typography.metadata)
+                    .foregroundStyle(Theme.Palette.metadata)
+                    .multilineTextAlignment(.center)
+            }
 
             if let retry {
                 Button("Retry", action: retry)
                     .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
             }
         }
-        .padding()
+        .frame(maxWidth: .infinity)
+        .padding(Theme.Layout.cardPadding)
     }
 }
 
@@ -114,6 +122,10 @@ struct StackedCarousel<Item: Identifiable, Row: View>: View {
     /// The first item shown while collapsed, such as the last result.
     var start = 0
     var collapsedCount = 5
+    /// Whether the list keeps a card's padding at its sides and foot, as it
+    /// does edge to edge inside one; `false` where what holds it already
+    /// has its own.
+    var isInset = true
     @ViewBuilder let row: (Item) -> Row
 
     @State private var showsAll = false
@@ -127,21 +139,47 @@ struct StackedCarousel<Item: Identifiable, Row: View>: View {
     }
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: Theme.Spacing.m) {
+        LazyVStack(alignment: .leading, spacing: Theme.Layout.groupGap) {
             ForEach(shown) { item in
                 row(item)
             }
 
             if items.count > collapsedCount {
-                Button(showsAll ? "Show Fewer" : "Show All \(items.count)") {
+                HeaderLink(showsAll ? "Show Fewer" : "Show All \(items.count)", showsChevron: false) {
                     showsAll.toggle()
                 }
-                .buttonStyle(.bordered)
             }
         }
-        .padding(.horizontal)
-        .padding(.bottom, Theme.Spacing.l)
+        .padding(.horizontal, isInset ? Theme.Layout.cardPadding : 0)
+        .padding(.bottom, isInset ? Theme.Layout.cardPadding : 0)
     }
+}
+
+/// The system's close button in a sheet's toolbar: the one way every
+/// sheet with a navigation bar closes. Dismisses the sheet it is in.
+struct TeamSheetCloseButton: View {
+    let identifier: String
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button(role: .close) {
+            dismiss()
+        } label: {
+            Label("Close", systemImage: "xmark")
+        }
+        // The toolbar's own icon-only label, not a row's.
+        .labelStyle(.iconOnly)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+extension EnvironmentValues {
+    /// How far a team page's rails reach past their column to run off the
+    /// screen's edge: the page's side margin, which they keep as their
+    /// scroll content's own, or nothing where a rail stands in one of two
+    /// columns and has a neighbour beside it.
+    @Entry var teamPageRailMargin: CGFloat = Theme.Layout.compactScreenMargin
 }
 
 extension View {
@@ -167,7 +205,8 @@ private struct ScrollsSidewaysAtAccessibilitySizes: ViewModifier {
     }
 }
 
-/// The roster carousel, with the filter and sort menus that drive it.
+/// The roster: a rail of headshots with names, under a header whose two
+/// menus filter and sort it.
 ///
 /// `card` draws one player; `detail` is the sheet a tap opens. `filterMenu`
 /// is supplied per sport, since the positions worth filtering by differ.
@@ -181,74 +220,87 @@ struct RosterSection<Player: RosterPlayer, Card: View, Detail: View, FilterMenu:
 
     @State private var selectedPlayer: Player?
 
-    /// The carousel's width, measured, from which each card's is worked
-    /// out (`RosterPeek`); 0 until it's laid out.
+    /// The rail's width, measured, from which each card's is worked out
+    /// (`RosterPeek`); 0 until it's laid out.
     @State private var carouselWidth: CGFloat = 0
 
-    /// The narrowest a card gets: a little over its headshot, which scales
-    /// with the caption (`PlayerCard`).
-    @ScaledMetric(relativeTo: .caption) private var minimumCardWidth: CGFloat = 64
+    /// The narrowest a card gets: its headshot's width, which scales with
+    /// the name beneath (`PlayerCard`).
+    @ScaledMetric(relativeTo: .footnote) private var minimumCardWidth: CGFloat = Theme.Layout.Headshot.card
 
     /// Where a player's sheet zooms from: their card (X-13).
     @Namespace private var cardZoom
 
-    /// At accessibility text sizes the carousel becomes a vertical list.
+    /// At accessibility text sizes the rail becomes a vertical list.
     private var usesStackedLayout: Bool { dynamicTypeSize.isAccessibilitySize }
 
     /// Each card's width, so the row shows whole cards and half of the
-    /// next (T3); `nil` until the carousel has been measured.
+    /// next (T3); `nil` until the rail has been measured.
     private var cardWidth: CGFloat? {
         guard carouselWidth > 0 else { return nil }
         return RosterPeek.cardWidth(
-            visibleWidth: carouselWidth - Theme.Spacing.l,
-            spacing: Theme.Spacing.m,
+            visibleWidth: carouselWidth - Theme.Layout.cardPadding,
+            spacing: Theme.Layout.groupGap,
             minimum: minimumCardWidth
         )
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            SectionHeader(systemImage: "person.fill", title: "Roster") {
-                GlassEffectContainer(spacing: Theme.Spacing.s) {
-                    HStack(spacing: Theme.Spacing.s) {
-                        SectionHeaderMenu(
-                            title: "Filter roster",
-                            systemImage: "line.3.horizontal.decrease",
-                            identifier: "roster.filter"
-                        ) {
-                            filterMenu
-                        }
+        VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
+            PageSectionHeader("Roster") {
+                HStack(spacing: 0) {
+                    SectionHeaderMenu(
+                        title: "Filter roster",
+                        systemImage: "line.3.horizontal.decrease",
+                        identifier: "roster.filter"
+                    ) {
+                        filterMenu
+                    }
 
-                        SectionHeaderMenu(
-                            title: "Sort roster",
-                            systemImage: "arrow.up.arrow.down",
-                            identifier: "roster.sort"
-                        ) {
-                            Button("Name") { model.sort(by: .name) }
-                            Button("Number") { model.sort(by: .number) }
-                            Button("Position") { model.sort(by: .position) }
-                        }
+                    SectionHeaderMenu(
+                        title: "Sort roster",
+                        systemImage: "arrow.up.arrow.down",
+                        identifier: "roster.sort"
+                    ) {
+                        Button("Name") { model.sort(by: .name) }
+                        Button("Number") { model.sort(by: .number) }
+                        Button("Position") { model.sort(by: .position) }
                     }
                 }
             }
-            .padding([.leading, .top, .trailing])
 
-            if usesStackedLayout && !model.players.isEmpty {
-                StackedCarousel(items: model.players) { player in
-                    playerButton(player) {
-                        card(player)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(.rect)
-                    }
-                }
-            } else {
-                rosterCarousel
-            }
+            rosterContent
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentCard()
         }
-        .contentCard()
         .sheet(item: $selectedPlayer) { player in
             detail(player)
                 .zoomTransition(sourceID: player.id, in: cardZoom)
+        }
+    }
+
+    /// The players, or what stands in for them: the feed listed nobody (or
+    /// the filter matches nobody), or it could not be reached.
+    @ViewBuilder
+    private var rosterContent: some View {
+        if model.players.isEmpty, model.rosterState == .loaded {
+            SectionStatusView(message: "No players to show")
+        } else if model.players.isEmpty, model.rosterState == .failed {
+            SectionStatusView(message: "Couldn't load the roster") {
+                Task { await model.reloadRoster() }
+            }
+        } else if usesStackedLayout, !model.players.isEmpty {
+            StackedCarousel(items: model.players, isInset: false) { player in
+                playerButton(player) {
+                    card(player)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                }
+            }
+            .padding(Theme.Layout.cardPadding)
+        } else {
+            rosterCarousel
+                .padding(.vertical, Theme.Layout.cardPadding)
         }
     }
 
@@ -256,26 +308,13 @@ struct RosterSection<Player: RosterPlayer, Card: View, Detail: View, FilterMenu:
         ScrollView(.horizontal) {
             // Lazy so off-screen cards are never realized — and so an
             // unrealized card can never start work of its own.
-            LazyHStack(spacing: Theme.Spacing.m) {
+            LazyHStack(alignment: .top, spacing: Theme.Layout.groupGap) {
                 if model.players.isEmpty {
-                    switch model.rosterState {
-                    case .loading:
-                        // Five placeholder cards, so the carousel occupies
-                        // its final height while the roster loads.
-                        ForEach(0..<5, id: \.self) { _ in
-                            LoadingPlayerView()
-                                .frame(width: cardWidth)
-                        }
-                    case .loaded:
-                        // Either the feed listed nobody, or the filter
-                        // matches nobody.
-                        SectionStatusView(message: "No players to show")
-                            .containerRelativeFrame(.horizontal)
-                    case .failed:
-                        SectionStatusView(message: "Couldn't load the roster") {
-                            Task { await model.reloadRoster() }
-                        }
-                        .containerRelativeFrame(.horizontal)
+                    // Five placeholder cards, so the rail occupies its
+                    // final height while the roster loads.
+                    ForEach(0..<5, id: \.self) { _ in
+                        LoadingPlayerView()
+                            .frame(width: cardWidth)
                     }
                 } else {
                     ForEach(model.players) { player in
@@ -288,7 +327,6 @@ struct RosterSection<Player: RosterPlayer, Card: View, Detail: View, FilterMenu:
                 }
             }
             .scrollTargetLayout()
-            .padding(.bottom, Theme.Spacing.l)
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.width
@@ -296,8 +334,8 @@ struct RosterSection<Player: RosterPlayer, Card: View, Detail: View, FilterMenu:
             carouselWidth = width
         }
         // The margins inset the first and last cards in line with the
-        // header, and the cards still scroll out to the card's edges (T-4).
-        .contentMargins(.horizontal, Theme.Spacing.l, for: .scrollContent)
+        // card's padding, and the cards still scroll out to its edges.
+        .contentMargins(.horizontal, Theme.Layout.cardPadding, for: .scrollContent)
         // A flick comes to rest on a card's leading edge, not mid-card (T-8).
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
@@ -305,7 +343,7 @@ struct RosterSection<Player: RosterPlayer, Card: View, Detail: View, FilterMenu:
 
     /// A player's card as a button that opens their sheet (T-3), so it has a
     /// pressed state, focus, and VoiceOver's button trait. No glass: it's
-    /// content in a scrolling carousel (§5.2).
+    /// content in a scrolling rail (§5.2).
     private func playerButton<CardLabel: View>(_ player: Player, @ViewBuilder label: () -> CardLabel) -> some View {
         Button {
             selectedPlayer = player
@@ -351,12 +389,13 @@ enum RosterPeek {
     }
 }
 
-/// The schedule carousel, opened scrolled to the next game still to be played.
+/// The schedule: a rail of game cards on the page, opened scrolled to the
+/// next game still to be played.
 ///
 /// `card` draws one game; `detail` is the sheet a tap opens. The header's
-/// "See All" opens the whole schedule as a list (`FullScheduleSheet`, F6),
-/// where the remaining games can go on the calendar. A season played out
-/// says so with the record, rather than a carousel of old results (T8).
+/// "See All" opens the whole schedule as a dated list (`FullScheduleSheet`,
+/// F6), where the remaining games can go on the calendar. A season played
+/// out says so with the record, rather than a rail of old results (T8).
 struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
     let model: TeamModel<Player>
 
@@ -365,7 +404,7 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
 
     @State private var selectedGame: Game?
 
-    /// The card at the carousel's leading edge: the last result when the
+    /// The card at the rail's leading edge: the last result when the
     /// schedule lands, then wherever the reader scrolls.
     @State private var openingGame: Game.ID?
 
@@ -380,10 +419,13 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// How far the rail reaches past its column (`teamPageRailMargin`).
+    @Environment(\.teamPageRailMargin) private var railMargin
+
     /// Opens the opponent's page (t_8d15e070); absent in previews.
     @Environment(TeamNavigator.self) private var navigator: TeamNavigator?
 
-    /// At accessibility text sizes the carousel becomes a vertical list.
+    /// At accessibility text sizes the rail becomes a vertical list.
     private var usesStackedLayout: Bool { dynamicTypeSize.isAccessibilitySize }
 
     /// The season's record for a season played out: the schedule's, as
@@ -407,33 +449,18 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
 
     var body: some View {
         let complete = seasonComplete
-        VStack(alignment: .leading) {
-            SectionHeader(systemImage: "calendar", title: "Schedule") {
+        VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
+            PageSectionHeader("Schedule") {
                 // The one way to more (F6): the whole schedule as a list.
                 if !model.games.isEmpty {
-                    SeeAllLink(identifier: "schedule.seeAll") {
+                    HeaderLink("See All", identifier: "schedule.seeAll") {
                         showsFullSchedule = true
                     }
                 }
             }
-            .padding([.leading, .top, .trailing])
 
-            if complete {
-                seasonCompletePanel
-            } else if model.games.isEmpty && model.scheduleState != .loading {
-                // A line, not a carousel's height of empty card: a team
-                // between seasons has nothing scheduled for months.
-                scheduleStatus
-            } else if usesStackedLayout && !model.games.isEmpty {
-                // Opens on the last result, as the carousel does.
-                StackedCarousel(items: model.games, start: model.nextGame - 1) { game in
-                    gameButton(game)
-                }
-            } else {
-                scheduleCarousel
-            }
+            scheduleContent(complete: complete)
         }
-        .contentCard()
         .sheet(item: $selectedGame) { game in
             detail(game)
                 .zoomTransition(sourceID: game.id, in: cardZoom)
@@ -446,54 +473,73 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
             FullScheduleSheet(
                 team: model.team,
                 games: model.games,
+                liveScores: model.liveScores,
                 openingIndex: max(model.nextGame - (complete ? 0 : 1), 0),
-                card: card,
                 detail: detail
             )
         }
     }
 
+    @ViewBuilder
+    private func scheduleContent(complete: Bool) -> some View {
+        if complete {
+            seasonCompletePanel
+        } else if model.games.isEmpty && model.scheduleState != .loading {
+            // A line, not a rail's height of empty card: a team between
+            // seasons has nothing scheduled for months.
+            scheduleStatus
+        } else if usesStackedLayout && !model.games.isEmpty {
+            // Opens on the last result, as the rail does.
+            StackedCarousel(items: model.games, start: model.nextGame - 1, isInset: false) { game in
+                gameButton(game)
+            }
+        } else {
+            scheduleCarousel
+        }
+    }
+
     /// A season played out (T8): its record, where next season's games
     /// will appear, and the way to the season just played, in place of a
-    /// carousel of old results or "Nothing scheduled".
+    /// rail of old results or "Nothing scheduled".
     private var seasonCompletePanel: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        VStack(alignment: .leading, spacing: Theme.Grid.half) {
             Text(completedRecord.map { "Season complete · \($0)" } ?? "Season complete")
-                .font(Theme.Typography.cardTitle)
+                .font(Theme.Typography.headline)
                 .monospacedDigit()
             Text("Next season's schedule appears here when \(model.team.league.badge) releases it.")
-                .font(Theme.Typography.footnote)
+                .font(Theme.Typography.metadata)
                 .foregroundStyle(Theme.Palette.metadata)
                 .fixedSize(horizontal: false, vertical: true)
             if !model.games.isEmpty {
-                SeeAllLink(title: "Full Schedule", identifier: "schedule.full") {
+                HeaderLink("Full Schedule", identifier: "schedule.full") {
                     showsFullSchedule = true
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.m)
-        .background(Theme.Surface.insetCard, in: Theme.Radius.innerShape)
-        .padding([.horizontal, .bottom])
+        .padding(Theme.Layout.cardPadding)
+        .contentCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("schedule.seasonComplete")
     }
 
     /// What a schedule with no games says, compact: one line once the feed
-    /// has answered with none, or the error and a retry.
+    /// has answered with none, or the error and a retry. In a card, where
+    /// the small grey line reads on any team's page.
     @ViewBuilder
     private var scheduleStatus: some View {
         if model.scheduleState == .failed {
             SectionStatusView(message: "Couldn't load the schedule") {
                 Task { await model.reloadSchedule() }
             }
-            .frame(maxWidth: .infinity)
+            .contentCard()
         } else {
             Text("Nothing scheduled")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(Theme.Typography.metadata)
+                .foregroundStyle(Theme.Palette.metadata)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding([.horizontal, .bottom])
+                .padding(Theme.Layout.cardPadding)
+                .contentCard()
                 .accessibilityIdentifier("schedule.empty")
         }
     }
@@ -502,8 +548,9 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
         ScrollView(.horizontal) {
             // Realised on demand: every schedule card mounted eagerly
             // was the reason a quiet Home screen still made hundreds
-            // of requests a minute. Each card sizes to its content (F7).
-            LazyHStack(alignment: .top, spacing: Theme.Spacing.m) {
+            // of requests a minute. Every card is one height, so the rail
+            // keeps its own as cards are realised.
+            LazyHStack(alignment: .top, spacing: Theme.Layout.groupGap) {
                 if model.games.isEmpty {
                     // Only while loading: a schedule that answered with
                     // no games, or failed, is `scheduleStatus`'s line.
@@ -517,7 +564,6 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.bottom, Theme.Spacing.l)
         }
         // Open on the last result rather than the next fixture, so the
         // most recent score is the first thing in view. Through the scroll
@@ -531,19 +577,23 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
             guard model.games.indices.contains(opening) else { return }
             openingGame = model.games[opening].id
         }
-        .contentMargins(.horizontal, Theme.Spacing.l, for: .scrollContent)
+        // The cards line up with the page at rest and run off the screen's
+        // edge as they scroll.
+        .contentMargins(.horizontal, railMargin, for: .scrollContent)
         // A flick comes to rest on a card's leading edge, not mid-card (T-8).
         .scrollTargetBehavior(.viewAligned)
         .scrollIndicators(.hidden)
+        .padding(.horizontal, -railMargin)
     }
 
     /// A game's card as a button that opens its sheet (T-3). No glass: it's
-    /// content in a scrolling carousel (§5.2).
+    /// content in a scrolling rail (§5.2).
     private func gameButton(_ game: Game) -> some View {
         Button {
             selectedGame = game
         } label: {
             card(game)
+                .contentShape(Theme.Radius.innerShape)
         }
         .buttonStyle(.plain)
         .zoomSource(id: game.id, in: cardZoom)
@@ -580,16 +630,19 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
 }
 
 /// The whole schedule, as a sheet from the Schedule section's "See All"
-/// (F6) or a finished season's "Full Schedule" (T8): every game's card in
-/// a list, opened at the next game (or the last result), each opening its
-/// game's sheet. The way to put the remaining games on the calendar (R-7),
-/// which the section's header used to hold as an icon menu.
-private struct FullScheduleSheet<Card: View, Detail: View>: View {
+/// (F6) or a finished season's "Full Schedule" (T8): every game a dated
+/// row in one card, opened at the next game (or the last result), each
+/// opening its game's sheet. The way to put the remaining games on the
+/// calendar (R-7), which the section's header used to hold as an icon
+/// menu.
+private struct FullScheduleSheet<Detail: View>: View {
     let team: TeamRef
     let games: [Game]
+    /// The scores of the games under way, by game id, as the page's model
+    /// polls them.
+    let liveScores: [String: LiveGameScore]
     /// The game the list opens at.
     let openingIndex: Int
-    let card: (Game) -> Card
     let detail: (Game) -> Detail
 
     @State private var selectedGame: Game?
@@ -600,17 +653,20 @@ private struct FullScheduleSheet<Card: View, Detail: View>: View {
     /// What the last season sync did, or why it couldn't (R-7).
     @State private var calendarMessage: String?
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var colorScheme
+
     init(
         team: TeamRef,
         games: [Game],
+        liveScores: [String: LiveGameScore],
         openingIndex: Int,
-        @ViewBuilder card: @escaping (Game) -> Card,
         @ViewBuilder detail: @escaping (Game) -> Detail
     ) {
         self.team = team
         self.games = games
+        self.liveScores = liveScores
         self.openingIndex = openingIndex
-        self.card = card
         self.detail = detail
         let opening = min(max(openingIndex, 0), max(games.count - 1, 0))
         self._position = State(initialValue: games.indices.contains(opening) ? games[opening].id : nil)
@@ -625,21 +681,18 @@ private struct FullScheduleSheet<Card: View, Detail: View>: View {
     var body: some View {
         NavigationStack {
             ScrollView(.vertical) {
-                LazyVStack(spacing: Theme.Spacing.m) {
+                // Lazy: a baseball season is 162 rows, each with two
+                // crests to load.
+                LazyVStack(spacing: 0) {
                     ForEach(games) { game in
-                        Button {
-                            selectedGame = game
-                        } label: {
-                            card(game)
-                                .frame(maxWidth: .infinity)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("schedule.full.game.\(game.id)")
+                        row(game, isLast: game.id == games.last?.id)
                     }
                 }
                 .scrollTargetLayout()
-                .padding(Theme.Spacing.m)
+                .padding(.horizontal, Theme.Layout.cardPadding)
+                .padding(.vertical, Theme.Grid.x1)
+                .contentCard()
+                .padding(Theme.Layout.screenMargin(sizeClass))
                 // A readable column on an iPad's page-sized sheet.
                 .readableContentWidth(600)
             }
@@ -649,8 +702,11 @@ private struct FullScheduleSheet<Card: View, Detail: View>: View {
             .navigationSubtitle(team.displayName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    TeamSheetCloseButton(identifier: "schedule.full.close")
+                }
                 if !seasonDrafts.isEmpty {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             syncSeason()
                         } label: {
@@ -659,13 +715,6 @@ private struct FullScheduleSheet<Card: View, Detail: View>: View {
                         .accessibilityIdentifier("schedule.calendar.season")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    // One close button for every sheet (T6).
-                    SheetCloseButton()
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .accessibilityIdentifier("schedule.full.close")
-                }
-                .sharedBackgroundVisibility(.hidden)
             }
         }
         // Full height: a season is a long list (X-9).
@@ -684,6 +733,47 @@ private struct FullScheduleSheet<Card: View, Detail: View>: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(calendarMessage ?? "")
+        }
+    }
+
+    /// One game's row: the day, the two sides away over home, and its
+    /// status (`ScheduleAgendaContent`). The followed team's own crest on
+    /// its line, the opponent's on the other.
+    private func row(_ game: Game, isLast: Bool) -> some View {
+        let liveScore: LiveGameScore? = liveScores[game.gameID]
+        let content = ScheduleAgendaContent(
+            game: game,
+            teamName: team.shortName,
+            league: team.league,
+            liveScore: liveScore
+        )
+        let teamIsHome: Bool = content.teamIsHome
+        let surfaceHex: String = GameCardSurface.page.hex(scheme: colorScheme)
+        let spoken: String = game.accessibilitySummary(
+            drawLabel: team.league.descriptor.drawLabel,
+            liveScore: liveScore,
+            league: team.league.descriptor
+        )
+        return AgendaRow(
+            dayLabel: content.dayLabel,
+            dayNumber: content.dayNumber,
+            isToday: content.isToday,
+            away: content.away,
+            home: content.home,
+            status: content.status,
+            statusDetail: content.statusDetail,
+            outcome: content.outcome,
+            isLive: content.isLive,
+            showsDivider: !isLast,
+            accessibilityLabel: spoken,
+            identifier: "schedule.full.game.\(game.id)",
+            action: { selectedGame = game }
+        ) { side, size in
+            if (side == .home) == teamIsHome {
+                TeamLogo(team: team, size: size)
+            } else {
+                HomeOpponentCrest(game: game, league: team.league, size: size, onHex: surfaceHex)
+            }
         }
     }
 
@@ -732,66 +822,77 @@ struct StandingsSection<Player: RosterPlayer>: View {
     @State private var showsFullStandings = false
 
     var body: some View {
-        VStack(alignment: .leading) {
-            SectionHeader(systemImage: "list.number", title: "Standings") {
+        VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
+            PageSectionHeader("Standings") {
                 if let standings = model.standings, !standings.isEmpty {
-                    SeeAllLink(identifier: "standings.seeAll") {
+                    HeaderLink("See All", identifier: "standings.seeAll") {
                         showsFullStandings = true
                     }
                 }
             }
-            .padding([.leading, .top, .trailing])
 
-            if let standings = model.standings, let group = standings.teamPageGroup(for: team.espnID) {
-                let rows = group.snapshotRows(around: team.espnID)
-                let isSnapshot = rows.count < group.entries.count
-                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                    StandingsTable(
-                        kind: standings.kind,
-                        group: group,
-                        league: team.league,
-                        followedID: team.espnID,
-                        accent: TeamColors.accent(for: team),
-                        pollRanks: pollRanks,
-                        rows: rows,
-                        season: standings.seasonLabel,
-                        footnote: isSnapshot ? snapshotNote(group: group) : nil
-                    )
-
-                    if isSnapshot {
-                        SeeAllLink(
-                            title: "Full \(group.shortTitle(kind: standings.kind, leagueName: team.league.descriptor.displayName)) Standings",
-                            identifier: "standings.full"
-                        ) {
-                            showsFullStandings = true
-                        }
-                    }
-                }
-                .padding([.horizontal, .bottom])
-            } else {
-                switch model.standingsState {
-                case .loading:
-                    // Skeleton rows, as the other sections load (X-6).
-                    StandingsSkeleton()
-                        .padding([.horizontal, .bottom])
-                case .loaded:
-                    SectionStatusView(message: "No standings yet")
-                        .frame(maxWidth: .infinity)
-                case .failed:
-                    SectionStatusView(message: "Couldn't load the standings") {
-                        Task { await model.reloadStandings() }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
+            standingsContent
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentCard()
         }
-        .contentCard()
         .task(id: team.league) {
             pollRanks = await PollRankStore.shared.ranks(for: team.league)
         }
         .sheet(isPresented: $showsFullStandings) {
             if let standings = model.standings {
                 FullStandingsSheet(standings: standings, team: team, pollRanks: pollRanks)
+            }
+        }
+    }
+
+    /// The team's table, or what stands in for it while it loads, when the
+    /// feed has none, or when it could not be reached.
+    @ViewBuilder
+    private var standingsContent: some View {
+        if let standings = model.standings, let group = standings.teamPageGroup(for: team.espnID) {
+            snapshot(of: group, in: standings)
+                .standingsCardPadding()
+        } else {
+            switch model.standingsState {
+            case .loading:
+                // Skeleton rows, as the other sections load (X-6).
+                StandingsSkeleton()
+                    .standingsCardPadding()
+            case .loaded:
+                SectionStatusView(message: "No standings yet")
+            case .failed:
+                SectionStatusView(message: "Couldn't load the standings") {
+                    Task { await model.reloadStandings() }
+                }
+            }
+        }
+    }
+
+    /// The table as the page shows it: whole, or the rows around the team
+    /// with the way to the rest beneath.
+    private func snapshot(of group: StandingsGroup, in standings: Standings) -> some View {
+        let rows = group.snapshotRows(around: team.espnID)
+        let isSnapshot = rows.count < group.entries.count
+        return VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+            StandingsTable(
+                kind: standings.kind,
+                group: group,
+                league: team.league,
+                followedID: team.espnID,
+                accent: TeamColors.accent(for: team),
+                pollRanks: pollRanks,
+                rows: rows,
+                season: standings.seasonLabel,
+                footnote: isSnapshot ? snapshotNote(group: group) : nil
+            )
+
+            if isSnapshot {
+                HeaderLink(
+                    "Full \(group.shortTitle(kind: standings.kind, leagueName: team.league.descriptor.displayName)) Standings",
+                    identifier: "standings.full"
+                ) {
+                    showsFullStandings = true
+                }
             }
         }
     }
@@ -821,6 +922,8 @@ private struct FullStandingsSheet: View {
     /// team's own.
     @State private var selectedGroupID: StandingsGroup.ID?
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
     /// The reader's pick, else the team's own table, else the first.
     private var shownGroup: StandingsGroup? {
         if let selectedGroupID, let picked = standings.groups.first(where: { $0.id == selectedGroupID }) {
@@ -842,9 +945,10 @@ private struct FullStandingsSheet: View {
                         pollRanks: pollRanks,
                         season: standings.seasonLabel
                     )
-                    .padding(Theme.Spacing.l)
+                    .standingsCardPadding()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .contentCard()
-                    .padding(Theme.Spacing.m)
+                    .padding(Theme.Layout.screenMargin(sizeClass))
                     .readableContentWidth(600)
                 }
             }
@@ -853,9 +957,12 @@ private struct FullStandingsSheet: View {
             .navigationSubtitle(standings.seasonLabel)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    TeamSheetCloseButton(identifier: "standings.full.close")
+                }
                 // Picks the table on show: filters in place, so an icon (F6).
                 if standings.groups.count > 1 {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             ForEach(standings.groups) { group in
                                 Button(group.name) { selectedGroupID = group.id }
@@ -866,13 +973,6 @@ private struct FullStandingsSheet: View {
                         .accessibilityIdentifier("standings.group")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    // One close button for every sheet (T6).
-                    SheetCloseButton()
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .accessibilityIdentifier("standings.full.close")
-                }
-                .sharedBackgroundVisibility(.hidden)
             }
         }
         .presentationDetents([.large])
@@ -882,7 +982,9 @@ private struct FullStandingsSheet: View {
 
 /// One standings table, drawn in the columns its kind keeps: all its rows,
 /// or the run of them `rows` names (a team page's snapshot, T5), each
-/// ranked by its place in the whole table.
+/// ranked by its place in the whole table. Its caption is a header's row
+/// of its own, so the card around it pads its top less than its sides
+/// (`standingsCardPadding()`).
 private struct StandingsTable: View {
     let kind: StandingsKind
     let group: StandingsGroup
@@ -916,9 +1018,12 @@ private struct StandingsTable: View {
     /// Opens a row's team page (t_8d15e070); absent in previews.
     @Environment(TeamNavigator.self) private var navigator: TeamNavigator?
 
-    /// A row's crest, which scales with the footnote team name beside it
-    /// (B-3).
-    @ScaledMetric(relativeTo: .footnote) private var crestSize: CGFloat = 20
+    /// A row's crest, which scales with the team name beside it (B-3).
+    @ScaledMetric(relativeTo: .subheadline) private var crestSize: CGFloat = Theme.Layout.Crest.s
+
+    /// A row's height, at least: a table's dense row, growing with the
+    /// text.
+    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = Theme.Layout.Row.dense
 
     /// The followed team's row, in the table's coordinate space
     /// (`"standings.table"`), for the one band of team colour drawn
@@ -977,13 +1082,14 @@ private struct StandingsTable: View {
         }
     }
 
-    /// `"AFC West · 2026"`: the table's name and the season it's for.
-    private var caption: String {
+    /// The table's name and, where the name doesn't already say it, the
+    /// season it's for: `"AFC West"` and `"2026"`.
+    private var caption: (title: String, season: String?) {
         let title = group.title(kind: kind, leagueName: league.descriptor.displayName)
         let season = season.trimmingCharacters(in: .whitespaces)
         // A soccer table's season already leads its feed name.
-        guard !season.isEmpty, !title.contains(season) else { return title }
-        return "\(title) · \(season)"
+        guard !season.isEmpty, !title.contains(season) else { return (title, nil) }
+        return (title, season)
     }
 
     var body: some View {
@@ -991,16 +1097,18 @@ private struct StandingsTable: View {
         let shown = shownEntries
         let zones = group.zones
         let clinchers = StandingsClincher.legend(for: shown.map(\.element))
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text(caption)
-                .font(.subheadline.bold())
-                .foregroundStyle(Theme.Palette.metadata)
-                .accessibilityIdentifier("standings.season")
+        let caption = caption
+        VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+            VStack(alignment: .leading, spacing: 0) {
+                GroupHeader(caption.title, detail: caption.season)
+                    .accessibilityIdentifier("standings.season")
 
-            // Too wide for the screen at accessibility sizes: it scrolls
-            // sideways rather than squeezing the team names out.
-            table(columns, rows: shown, zoned: !zones.isEmpty)
-                .scrollsSidewaysAtAccessibilitySizes()
+                // Too wide for the screen at accessibility sizes: it
+                // scrolls sideways rather than squeezing the team names
+                // out.
+                table(columns, rows: shown, zoned: !zones.isEmpty)
+                    .scrollsSidewaysAtAccessibilitySizes()
+            }
 
             if !zones.isEmpty {
                 legend(zones)
@@ -1010,7 +1118,7 @@ private struct StandingsTable: View {
             let notes = clinchers + [footnote].compactMap { $0 }
             if !notes.isEmpty {
                 Text(notes.joined(separator: " · "))
-                    .font(Theme.Typography.caption)
+                    .font(Theme.Typography.metadata)
                     .foregroundStyle(Theme.Palette.metadata)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("standings.clinchers")
@@ -1024,12 +1132,12 @@ private struct StandingsTable: View {
     /// What each zone's bar means, one line per zone, top of the table
     /// first (C-2).
     private func legend(_ zones: [StandingsZone]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        VStack(alignment: .leading, spacing: Theme.Grid.half) {
             ForEach(zones, id: \.note) { zone in
                 Text(zone.note)
-                    .font(Theme.Typography.caption)
+                    .font(Theme.Typography.metadata)
                     .foregroundStyle(Theme.Palette.metadata)
-                    .padding(.leading, Theme.Spacing.s)
+                    .padding(.leading, Theme.Grid.x1)
                     .overlay(alignment: .leading) {
                         ZoneBar(colorHex: zone.colorHex)
                     }
@@ -1042,10 +1150,10 @@ private struct StandingsTable: View {
     /// The table's `rows`. A `zoned` table insets the rank column, marked
     /// rows or not, to leave room for the zone bars and keep it in line.
     private func table(_ columns: [Column], rows: [(offset: Int, element: StandingsEntry)], zoned: Bool) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: Theme.Spacing.m, verticalSpacing: Theme.Spacing.xs) {
+        Grid(alignment: .leading, horizontalSpacing: Theme.Grid.x1, verticalSpacing: 0) {
             GridRow {
                 Text("#")
-                    .padding(.leading, zoned ? Theme.Spacing.s : 0)
+                    .padding(.leading, zoned ? Theme.Grid.x1 : 0)
                 Text("Team")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 ForEach(columns.indices, id: \.self) { index in
@@ -1053,8 +1161,9 @@ private struct StandingsTable: View {
                         .gridColumnAlignment(.trailing)
                 }
             }
-            .font(Theme.Typography.statLabel)
+            .font(Theme.Typography.label)
             .foregroundStyle(Theme.Palette.metadata)
+            .frame(minHeight: rowHeight)
             // Each row says its own columns (`accessibilityLabel(for:)`).
             .accessibilityHidden(true)
 
@@ -1063,10 +1172,10 @@ private struct StandingsTable: View {
                 let rank = entry.rank ?? position + 1
                 GridRow {
                     // The zone bar runs the row's full height: the cell is
-                    // stretched to the row's tallest (the crest) first.
+                    // stretched to the row's tallest first.
                     Text("\(rank)")
                         .foregroundStyle(Theme.Palette.metadata)
-                        .padding(.leading, zoned ? Theme.Spacing.s : 0)
+                        .padding(.leading, zoned ? Theme.Grid.x1 : 0)
                         .frame(maxHeight: .infinity)
                         .overlay(alignment: .leading) {
                             if let zone = entry.zone {
@@ -1081,47 +1190,15 @@ private struct StandingsTable: View {
                             if followed { followedRowFrame = frame }
                         }
                         .accessibilityHidden(true)
-                    HStack(spacing: Theme.Spacing.s) {
-                        TeamLogo(team: crestTeam(for: entry), size: crestSize)
-                        Text(rowName(entry))
-                            .lineLimit(1)
-                        // After the name, so the names stay in one column.
-                        if followed {
-                            FollowedMarker()
-                        }
-                        // Spelled out in the legend beneath (T5); readable
-                        // grey, not tertiary, as it carries information.
-                        if !entry.clincher.isEmpty {
-                            Text(entry.clincher)
-                                .font(.caption2)
-                                .foregroundStyle(Theme.Palette.metadata)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // The whole row to VoiceOver, as one element: its rank,
-                    // team and columns, "9th, Kansas, 0 wins, 0 losses",
-                    // and a tap's action. A grid row can't be one element
-                    // itself, so the team's cell speaks for it and the
-                    // others are hidden.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(accessibilityLabel(for: entry, rank: rank, columns: columns))
-                    .accessibilityAddTraits(followed ? .isSelected : [])
-                    .accessibilityAddTraits(opensPage(entry) ? .isButton : [])
-                    // The zone the bar shows by colour alone.
-                    .accessibilityValue(entry.zone?.note ?? "")
-                    .accessibilityAction {
-                        open(entry)
-                    }
-                    .accessibilityIdentifier("standings.team.\(entry.teamID)")
+                    teamCell(entry, rank: rank, followed: followed, columns: columns)
                     ForEach(columns.indices, id: \.self) { index in
                         Text(columns[index].value(entry))
-                            .monospacedDigit()
                             .accessibilityHidden(true)
                     }
                 }
-                .font(.footnote)
-                .fontWeight(followed ? .bold : .regular)
-                .padding(.vertical, 2)
+                .font(followed ? Theme.Typography.rowEmphasized : Theme.Typography.row)
+                .monospacedDigit()
+                .frame(minHeight: rowHeight)
                 // Another team's row opens its page (t_8d15e070).
                 .contentShape(.rect)
                 .onTapGesture {
@@ -1138,25 +1215,59 @@ private struct StandingsTable: View {
         }
     }
 
+    /// A row's crest and name, with the followed team's mark and any
+    /// clincher mark after it: the row's one element to VoiceOver.
+    private func teamCell(_ entry: StandingsEntry, rank: Int, followed: Bool, columns: [Column]) -> some View {
+        HStack(spacing: Theme.Grid.x1) {
+            TeamLogo(team: crestTeam(for: entry), size: crestSize)
+            Text(rowName(entry))
+                .lineLimit(1)
+            // After the name, so the names stay in one column.
+            if followed {
+                FollowedMarker()
+            }
+            // Spelled out in the legend beneath (T5); readable grey, not
+            // tertiary, as it carries information.
+            if !entry.clincher.isEmpty {
+                Text(entry.clincher)
+                    .font(Theme.Typography.label)
+                    .foregroundStyle(Theme.Palette.metadata)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The whole row to VoiceOver, as one element: its rank, team and
+        // columns, "9th, Kansas, 0 wins, 0 losses", and a tap's action. A
+        // grid row can't be one element itself, so the team's cell speaks
+        // for it and the others are hidden.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel(for: entry, rank: rank, columns: columns))
+        .accessibilityAddTraits(followed ? .isSelected : [])
+        .accessibilityAddTraits(opensPage(entry) ? .isButton : [])
+        // The zone the bar shows by colour alone.
+        .accessibilityValue(entry.zone?.note ?? "")
+        .accessibilityAction {
+            open(entry)
+        }
+        .accessibilityIdentifier("standings.team.\(entry.teamID)")
+    }
+
     /// The followed team's row picked out in a faint wash of its accent
-    /// and an outline in it, the table's full width (F3: an accent that
-    /// clears 3:1 on the card in dark mode as in light, where the Royals'
-    /// own blue vanished); nothing when the rows on show don't hold the
-    /// team.
+    /// and an outline in it, the table's full width and a little past its
+    /// text either side (F3: an accent that clears 3:1 on the card in dark
+    /// mode as in light, where the Royals' own blue vanished); nothing
+    /// when the rows on show don't hold the team.
     @ViewBuilder
     private var followedBand: some View {
         if let frame = followedRowFrame, shownEntries.contains(where: { $0.element.teamID == followedID }) {
-            let shape = RoundedRectangle(cornerRadius: Theme.Spacing.xs, style: .continuous)
+            let shape = Theme.Radius.badgeShape
             shape
                 .fill(accent.opacity(Theme.selectionWashOpacity(contrast: contrast)))
                 .overlay {
                     shape.strokeBorder(accent, lineWidth: 1)
                 }
-                // The row's 2 pt of padding above and below its cells, and
-                // a little room either side of the text.
-                .frame(height: frame.height + 4)
-                .padding(.horizontal, -Theme.Spacing.xs)
-                .offset(y: frame.minY - 2)
+                .frame(height: frame.height)
+                .padding(.horizontal, -Theme.Grid.half)
+                .offset(y: frame.minY)
                 .accessibilityHidden(true)
         }
     }
@@ -1205,24 +1316,36 @@ private struct StandingsTable: View {
     }
 }
 
+private extension View {
+    /// A card's padding around a `StandingsTable`: the card's own at the
+    /// sides and foot, and less above the caption's row.
+    func standingsCardPadding() -> some View {
+        padding(.horizontal, Theme.Layout.cardPadding)
+            .padding(.top, Theme.Grid.x1)
+            .padding(.bottom, Theme.Layout.cardPadding)
+    }
+}
+
 /// The standings while they load: a table's worth of skeleton rows — rank,
 /// crest, name, figures — in the pulse the other sections' placeholders
 /// take (X-6), where a spinner sat alone. "Loading" to VoiceOver.
 private struct StandingsSkeleton: View {
-    /// As a row's crest (`StandingsTable.crestSize`).
-    @ScaledMetric(relativeTo: .footnote) private var crestSize: CGFloat = 20
-    @ScaledMetric(relativeTo: .footnote) private var lineHeight: CGFloat = 12
+    /// As a row's crest and height (`StandingsTable`).
+    @ScaledMetric(relativeTo: .subheadline) private var crestSize: CGFloat = Theme.Layout.Crest.s
+    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = Theme.Layout.Row.dense
+    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 16
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        VStack(alignment: .leading, spacing: 0) {
             LoadingView()
                 .frame(width: 120, height: lineHeight)
+                .frame(minHeight: Theme.Layout.headerHeight)
 
             ForEach(0..<6, id: \.self) { _ in
-                HStack(spacing: Theme.Spacing.m) {
+                HStack(spacing: Theme.Grid.x1) {
                     LoadingView()
-                        .frame(width: 14, height: lineHeight)
-                    HStack(spacing: Theme.Spacing.s) {
+                        .frame(width: 16, height: lineHeight)
+                    HStack(spacing: Theme.Grid.x1) {
                         LoadingViewCircle()
                             .frame(width: crestSize, height: crestSize)
                         LoadingView()
@@ -1232,6 +1355,7 @@ private struct StandingsSkeleton: View {
                     LoadingView()
                         .frame(width: 64, height: lineHeight)
                 }
+                .frame(minHeight: rowHeight)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -1239,15 +1363,15 @@ private struct StandingsSkeleton: View {
     }
 }
 
-/// A zone's mark: a 3 pt bar in the feed's colour down the leading edge of
+/// A zone's mark: a thin bar in the feed's colour down the leading edge of
 /// a table row or legend line, as tall as whatever it is laid over.
 private struct ZoneBar: View {
     let colorHex: String
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 1.5)
+        Capsule()
             .fill(Color(hexString: colorHex))
-            .frame(width: 3)
+            .frame(width: Theme.Grid.half)
             .accessibilityHidden(true)
     }
 }
@@ -1328,9 +1452,20 @@ enum TeamPageNews {
     }
 }
 
-/// The news at the foot of a team page: up to `TeamPageNews.shownCount`
-/// of the team's latest stories, those tagged with the team first, then
-/// "More <Team> News" for the rest (T7).
+extension TeamPageNews {
+    /// A story's source line: its outlet and its age, "ESPN · 3 hours
+    /// ago"; the age alone where the feed named no outlet.
+    static func byline(for article: News) -> String {
+        let age = article.publishedAt.formatted(.relative(presentation: .named))
+        let source = article.source.trimmingCharacters(in: .whitespaces)
+        return source.isEmpty ? age : "\(source) · \(age)"
+    }
+}
+
+/// The news on a team page: up to `TeamPageNews.shownCount` of the team's
+/// latest stories, those tagged with the team first: the first as a photo
+/// with its headline on it, the rest as rows on the page, then "More
+/// <Team> News" for the rest (T7).
 struct NewsSection<Player: RosterPlayer>: View {
     let model: TeamModel<Player>
     let teamColor: Color
@@ -1366,61 +1501,89 @@ struct NewsSection<Player: RosterPlayer>: View {
     var body: some View {
         let ordered = TeamPageNews.ordered(model.articles, teamID: model.team.espnID)
         let hasMore = ordered.count > Self.shownCount
-        VStack(alignment: .leading) {
-            SectionHeader(systemImage: "book", title: "News") {
-                if hasMore && !showsAll {
-                    SeeAllLink(identifier: "news.seeAll") { setShowsAll(true) }
-                }
-            }
-            .padding([.horizontal, .top])
+        let shown: [News] = showsAll ? ordered : Array(ordered.prefix(Self.shownCount))
+        VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
+            PageSectionHeader("News")
 
-            VStack(alignment: .center, spacing: Theme.Spacing.m) {
-                if model.articles.isEmpty {
-                    switch model.newsState {
-                    case .loading:
-                        ForEach(0..<Self.shownCount, id: \.self) { _ in
-                            LoadingNewsView()
-                        }
-                    case .loaded:
-                        SectionStatusView(message: "No news right now")
-                    case .failed:
-                        SectionStatusView(message: "Couldn't load the news") {
-                            Task { await model.reloadNews() }
-                        }
-                    }
-                } else {
-                    ForEach(showsAll ? ordered : Array(ordered.prefix(Self.shownCount))) { article in
-                        articleButton(article)
-                    }
-
-                    if hasMore {
-                        Button(showsAll ? "Show Fewer Stories" : "More \(model.team.shortName) News") {
-                            setShowsAll(!showsAll)
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("news.more")
-                    }
-                }
+            if model.articles.isEmpty {
+                placeholder
+            } else {
+                stories(shown, hasMore: hasMore)
             }
-            .padding([.horizontal, .bottom])
         }
-        // Nothing to clear the crest picker with: the picker is a safe-area
-        // bar, so the page's scroll view insets its content and scrolls it
-        // under the picker's edge effect (T-5).
-        .contentCard()
         .sheet(item: $selectedArticle) { article in
             NewsDetailView(article: article, color: teamColor)
                 .zoomTransition(sourceID: article.id, in: cardZoom)
         }
     }
 
-    private func articleButton(_ article: News) -> some View {
+    /// What stands in for the stories while they load, when the feed has
+    /// none, or when it could not be reached.
+    @ViewBuilder
+    private var placeholder: some View {
+        switch model.newsState {
+        case .loading:
+            VStack(spacing: Theme.Layout.cardGap) {
+                ForEach(0..<Self.shownCount, id: \.self) { _ in
+                    LoadingNewsView()
+                }
+            }
+        case .loaded:
+            SectionStatusView(message: "No news right now")
+                .contentCard()
+        case .failed:
+            SectionStatusView(message: "Couldn't load the news") {
+                Task { await model.reloadNews() }
+            }
+            .contentCard()
+        }
+    }
+
+    /// The stories on show, the first leading with its photo, and the way
+    /// to the rest as the list's last row.
+    private func stories(_ shown: [News], hasMore: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, article in
+                articleButton(article) {
+                    story(article, isLead: index == 0, isLast: index == shown.count - 1)
+                }
+            }
+
+            if hasMore {
+                HeaderLink(
+                    showsAll ? "Show Fewer Stories" : "More \(model.team.shortName) News",
+                    showsChevron: !showsAll,
+                    identifier: "news.more"
+                ) {
+                    setShowsAll(!showsAll)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    /// One story as drawn: the lead as its photo with the headline and the
+    /// team's byline in white over it, any other as a row.
+    @ViewBuilder
+    private func story(_ article: News, isLead: Bool, isLast: Bool) -> some View {
+        if isLead {
+            let team = model.team
+            NewsLeadCard(headline: article.title, imageURL: article.urlToImage, action: nil) {
+                CrestByline(team: team.shortName, detail: TeamPageNews.byline(for: article), color: Color.white) { size in
+                    // The crest drawn for a dark ground: the photo's scrim.
+                    TeamLogo(team: team, size: size, forceVariant: TeamColors.logoVariant(for: team, onBackground: "000000"))
+                }
+            }
+        } else {
+            NewsView(article: article, team: model.team, showsDivider: !isLast)
+        }
+    }
+
+    private func articleButton<Story: View>(_ article: News, @ViewBuilder label: () -> Story) -> some View {
         Button {
             selectedArticle = article
         } label: {
-            NewsView(article: article)
+            label()
         }
         .buttonStyle(.plain)
         .zoomSource(id: article.id, in: cardZoom)
@@ -1596,62 +1759,215 @@ struct TeamHeaderSummary: Equatable, Sendable {
     }
 }
 
-/// The top of a team page, over the team colour, under the bar's crest and
-/// name (`TeamBarTitle`), in one template for every team (T1): the record
-/// and standing on the first line, the last five results as W/D/L
-/// capsules and the next game on the second. Drawn in the ink for the
-/// team colour (`teamInk(on:)`, F2), the capsules too (`FormCapsule`, F4).
-/// Plain scrolling content: it scrolls under the bar with the cards, never
-/// over them. Centred at regular width (T10).
+/// What the chip at the foot of a team page's hero says: the team's next
+/// game, the one under way, or, once the schedule has run out, the result
+/// it ended on. Worked out from the schedule feed's fields, as a game's
+/// card is (`GameCardContent`), so the tests can check it.
+struct TeamHeroChipContent: Equatable, Sendable {
+    enum Phase: Equatable, Sendable {
+        case next, live, final
+    }
+
+    var phase: Phase
+    /// The chip's kicker: "Next", "Live" or "Final".
+    var eyebrow: String
+    /// "at Seahawks", "vs Chargers". A game under way leads with its
+    /// score, the team's first: "14–10 at Seahawks".
+    var title: String
+    /// The start and channel of a game to come, "Tomorrow 12:20 AM ·
+    /// NBC"; a live game's period, "2nd Quarter · 14:14"; a result, "W
+    /// 22–6". `nil` where the feed gave nothing to say.
+    var detail: String?
+    /// The game the chip opens.
+    var game: Game
+    /// The chip read as one line for VoiceOver.
+    var spokenLabel: String
+
+    /// The chip for the game at `nextGame`, or `nil` where there is none
+    /// to show: an empty schedule, a game called off or postponed, or one
+    /// the feed names no opponent for.
+    init?(
+        games: [Game],
+        nextGame: Int,
+        liveScores: [String: LiveGameScore] = [:],
+        league: LeagueID,
+        now: Date = Date(),
+        calendar: Calendar = .autoupdatingCurrent
+    ) {
+        guard games.indices.contains(nextGame) else { return nil }
+        let game = games[nextGame]
+        guard !game.cancelled, !game.postponed, !game.opponent.isEmpty else { return nil }
+        let liveScore = liveScores[game.gameID]
+        let card = GameCardContent(game: game, league: league, liveScore: liveScore, now: now, calendar: calendar)
+        let matchup = "\(card.connector) \(card.opponent)"
+
+        let phase: Phase
+        let eyebrow: String
+        var title = matchup
+        let detail: String?
+        switch card.phase {
+        case .upcoming:
+            phase = .next
+            eyebrow = "Next"
+            detail = [card.status, card.slotLine].compactMap { $0 }.joined(separator: " · ")
+        case .live:
+            phase = .live
+            eyebrow = "Live"
+            if let liveScore {
+                let score = ScoreLine.score(team: "\(liveScore.score)", opponent: "\(liveScore.opponentScore)")
+                title = "\(score) \(matchup)"
+            }
+            detail = card.liveStage ?? GameCardContent.broadcast(of: game)
+        case .final:
+            phase = .final
+            eyebrow = "Final"
+            detail = card.resultLine
+        case .cancelled, .postponed:
+            return nil
+        }
+
+        self.phase = phase
+        self.eyebrow = eyebrow
+        self.title = title
+        self.detail = detail
+        self.game = game
+        spokenLabel = ([eyebrow, title] + [detail].compactMap { $0 }).joined(separator: ", ")
+    }
+}
+
+/// The top of a team page: its hero, over the team colour and its light
+/// (`TeamPage` draws those behind it), in one template for every team
+/// (T1). The crest and the team's name, which hand off to the bar's title
+/// as the hero scrolls under it; the record and standing with the last
+/// five results as W/D/L circles beside them; and the next game as a
+/// glass chip that opens it. A season played out says so in the chip's
+/// place. Drawn in the hero's ink (`View.heroPalette(_:)`, which
+/// `TeamHomeLayout` sets). Plain scrolling content: it scrolls under the
+/// bar with the page, never over it.
 ///
 /// A college team in its league's poll leads the record with its rank,
-/// `"#7"` (R-5). Where the second line can't hold the capsules and the
-/// next game, the game goes beneath them.
+/// `"#7"` (R-5). Where the line can't hold the record and the circles, the
+/// circles go beneath. At regular width the crest stands beside the name
+/// and the chip at the trailing edge.
 struct TeamPageHeader: View {
     let team: TeamRef
     let summary: TeamHeaderSummary
+    /// The next game's chip; `nil` with none to show.
+    var chip: TeamHeroChipContent? = nil
+    /// Opens the chip's game.
+    var openGame: (@MainActor (Game) -> Void)? = nil
+    /// Where the game's sheet zooms from: the chip.
+    var zoomNamespace: Namespace.ID? = nil
 
     /// The league's poll, for a college team; empty otherwise.
     @State private var pollRanks = PollRanks.empty
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.heroPalette) private var palette
+
+    /// The page around the hero (`TeamPage`), which says when the bar's
+    /// title has taken over from the name here; absent in previews.
+    @Environment(TeamPageChrome.self) private var chrome: TeamPageChrome?
+
+    @ScaledMetric(relativeTo: .largeTitle) private var scaledCrestSize: CGFloat = Theme.Layout.Crest.xl
 
     /// The team's poll rank, or `nil` unranked.
     private var pollRank: Int? {
         pollRanks.rank(of: team.espnID)
     }
 
-    private var centred: Bool { sizeClass == .regular }
+    /// Regular width lays the hero out in a row. Not at accessibility
+    /// text sizes, where a row has no room for the name.
+    private var usesRow: Bool {
+        sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+    }
 
-    private var horizontalAlignment: HorizontalAlignment { centred ? .center : .leading }
+    /// The crest: larger at regular width, and at accessibility text
+    /// sizes no larger than its base, so the hero leaves the page room.
+    private var crestSize: CGFloat {
+        if usesRow { return Theme.Layout.Crest.xxl }
+        return dynamicTypeSize.isAccessibilitySize ? Theme.Layout.Crest.xl : scaledCrestSize
+    }
 
     var body: some View {
-        VStack(alignment: horizontalAlignment, spacing: Theme.Spacing.s) {
-            rankAndRecord
-
-            if !summary.form.isEmpty || summary.detailLine != nil {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Theme.Spacing.s) {
-                        formGuide
-                        detail
-                    }
-                    VStack(alignment: horizontalAlignment, spacing: Theme.Spacing.xs) {
-                        formGuide
-                        detail
-                    }
-                }
+        Group {
+            if usesRow {
+                rowLayout
+            } else {
+                stackedLayout
             }
         }
-        .multilineTextAlignment(centred ? .center : .leading)
-        .teamInk(on: team)
-        .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
-        .padding(.horizontal, Theme.Spacing.xl)
-        .padding(.top, Theme.Spacing.s)
-        .padding(.bottom, Theme.Spacing.xl)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("teamPage.summary")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Layout.screenMargin(sizeClass))
+        .padding(.top, Theme.Grid.x1)
+        .padding(.bottom, Theme.Grid.x3)
         .task(id: team.id) {
             pollRanks = await PollRankStore.shared.ranks(for: team.league)
+        }
+    }
+
+    private var stackedLayout: some View {
+        VStack(alignment: .leading, spacing: Theme.Grid.x2) {
+            VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+                crest
+                name
+                recordRow
+            }
+            foot
+        }
+    }
+
+    private var rowLayout: some View {
+        HStack(alignment: .center, spacing: Theme.Grid.x3) {
+            crest
+            VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+                name
+                recordRow
+            }
+            Spacer(minLength: 0)
+            foot
+                .frame(maxWidth: 360)
+        }
+    }
+
+    /// The crest, cut out on the hero's colour. Decorative: the name says
+    /// whose it is.
+    private var crest: some View {
+        CutoutCrest(team: team, size: crestSize, onHex: palette.fillHex)
+    }
+
+    /// The team's name, the page's title until the hero has scrolled under
+    /// the bar and the bar's own title speaks for it.
+    private var name: some View {
+        Text(team.displayName)
+            .screenTitleFont()
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            // Past this a long name would break mid-word.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("teamPage.header")
+            .accessibilityHidden(chrome?.showsBarTitle ?? false)
+    }
+
+    /// The record line and the form guide, side by side where they fit.
+    @ViewBuilder
+    private var recordRow: some View {
+        if pollRank != nil || summary.recordLine != nil || !summary.form.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Grid.x1) {
+                    rankAndRecord
+                    formGuide
+                }
+                VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+                    rankAndRecord
+                    formGuide
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("teamPage.summary")
         }
     }
 
@@ -1661,10 +1977,10 @@ struct TeamPageHeader: View {
     private var rankAndRecord: some View {
         let recordLine = summary.recordLine
         if pollRank != nil || recordLine != nil {
-            HStack(spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Grid.half) {
                 if let pollRank {
                     Text(PollRanks.badge(rank: pollRank) ?? "")
-                        .fontWeight(.heavy)
+                        .font(Theme.Typography.rowFigureLeading)
                         .accessibilityLabel(
                             pollRanks.pollName.isEmpty
                                 ? "Ranked number \(pollRank)"
@@ -1675,37 +1991,119 @@ struct TeamPageHeader: View {
                     Text(recordLine)
                 }
             }
-            .font(.headline)
-            .monospacedDigit()
+            .font(Theme.Typography.rowFigure)
+            .lineLimit(1)
         }
     }
 
-    /// The next game, or that the season is over.
-    @ViewBuilder
-    private var detail: some View {
-        if let line = summary.detailLine {
-            Text(line)
-                .font(Theme.Typography.footnote.weight(.semibold))
-        }
-    }
-
-    /// The last five results as capsules, oldest first. The letter carries
+    /// The last five results as circles, oldest first. The letter carries
     /// the result; the fill only echoes it (a win solid, a draw faint, a
-    /// loss outlined), in the header's ink with a win's letter cut out in
+    /// loss outlined), in the hero's ink with a win's letter cut out in
     /// the team colour, so it reads on any team colour (F4).
     @ViewBuilder
     private var formGuide: some View {
         if let label = summary.formAccessibilityLabel {
-            let ink = TeamColors.ink(on: team)
-            let fill = Color(hexString: TeamColors.fillHex(for: team))
-            HStack(spacing: 3) {
-                ForEach(Array(summary.form.enumerated()), id: \.offset) { _, outcome in
-                    FormCapsule(outcome: outcome, ink: ink, fill: fill)
-                }
+            FormDots(outcomes: summary.form, ink: palette.ink, fill: palette.fill, accessibilityLabel: label)
+        }
+    }
+
+    /// The next game's chip, or that the season is over.
+    @ViewBuilder
+    private var foot: some View {
+        if summary.seasonComplete {
+            Text("Season complete")
+                .eyebrowStyle()
+                .heroSecondaryInk()
+        } else if let chip {
+            TeamHeroChip(content: chip, league: team.league, open: openGame, zoomNamespace: zoomNamespace)
+        }
+    }
+}
+
+/// The chip at the foot of a team page's hero: the kicker ("Next", "Live"),
+/// the opponent's crest, the matchup over its start and channel, on the
+/// hero chips' glass. A button that opens the game.
+private struct TeamHeroChip: View {
+    let content: TeamHeroChipContent
+    let league: LeagueID
+    let open: (@MainActor (Game) -> Void)?
+    let zoomNamespace: Namespace.ID?
+
+    @Environment(\.heroPalette) private var palette
+
+    @ScaledMetric(relativeTo: .headline) private var crestSize: CGFloat = Theme.Layout.Crest.m
+    @ScaledMetric(relativeTo: .headline) private var minHeight: CGFloat = Theme.Layout.Row.double
+
+    var body: some View {
+        Button {
+            open?(content.game)
+        } label: {
+            label
+        }
+        .buttonStyle(.plain)
+        .heroChipSurface()
+        .modifier(OptionalZoomSource(id: content.game.id, namespace: zoomNamespace))
+        .accessibilityLabel(content.spokenLabel)
+        .accessibilityHint("Opens the game.")
+        .accessibilityIdentifier("team.hero.chip")
+    }
+
+    private var label: some View {
+        HStack(spacing: Theme.Grid.x1) {
+            kicker
+            HomeOpponentCrest(game: content.game, league: league, size: crestSize, onHex: palette.chipTintHex)
+            lines
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.forward")
+                .font(.footnote.weight(.semibold))
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(palette.chipInk)
+        .padding(.horizontal, Theme.Layout.cardPadding)
+        .padding(.vertical, Theme.Grid.x1)
+        .frame(minHeight: minHeight)
+        .contentShape(Theme.Radius.innerShape)
+    }
+
+    /// "NEXT", or "LIVE" after its dot: in the chip's ink, where a red dot
+    /// would vanish on a red team's chip. The word says it too.
+    private var kicker: some View {
+        HStack(spacing: Theme.Grid.half) {
+            if content.phase == .live {
+                LiveDot(color: palette.chipInk)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label)
-            .accessibilityIdentifier("teamPage.form")
+            Text(content.eyebrow)
+        }
+        .eyebrowStyle()
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    private var lines: some View {
+        VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
+            Text(content.title)
+                .font(Theme.Typography.headline)
+                .lineLimit(1)
+            if let detail = content.detail, !detail.isEmpty {
+                Text(detail)
+                    .font(Theme.Typography.metadata)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+/// `zoomSource(id:in:)` where there is a namespace to zoom in.
+private struct OptionalZoomSource: ViewModifier {
+    let id: String
+    let namespace: Namespace.ID?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.zoomSource(id: id, in: namespace)
+        } else {
+            content
         }
     }
 }
@@ -1745,7 +2143,7 @@ struct FormCapsule: View {
 
     private func solid(ink: Color, fill: Color) -> some View {
         Text(outcome.letter)
-            .font(.caption2.weight(.heavy))
+            .font(Theme.Typography.pill)
             .foregroundStyle(outcome == .win ? fill : ink)
             .frame(minWidth: diameter, minHeight: diameter)
             .background {
@@ -1762,10 +2160,9 @@ struct FormCapsule: View {
 
     private var translucent: some View {
         Text(outcome.letter)
-            .font(.caption2.weight(.bold))
-            .monospaced()
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
+            .font(Theme.Typography.pill)
+            .padding(.horizontal, Theme.Grid.half)
+            .padding(.vertical, Theme.Grid.textPair)
             // An unstyled shape takes the foreground style: the header's ink.
             .background {
                 switch outcome {
@@ -1780,16 +2177,36 @@ struct FormCapsule: View {
     }
 }
 
-/// The body of every team page: its summary over the team colour, then the
-/// sections as inset rounded cards on the grouped background, which rounds
-/// its top corners where it meets the team-colour hero (T-4). No glass:
-/// this is scrolling content (B1).
+/// A team page's hero as it collapses: faded out as it scrolls under the
+/// bar, where the bar's own title takes over (`TeamPageChrome`). Its own
+/// view, so only the hero is drawn again as the page scrolls.
+private struct HeroCollapseFade<Content: View>: View {
+    let content: Content
+
+    @Environment(TeamPageChrome.self) private var chrome: TeamPageChrome?
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        let opacity: CGFloat = chrome?.heroContentOpacity ?? 1
+        content
+            .opacity(Double(opacity))
+    }
+}
+
+/// The body of every team page: its hero over the team colour, then the
+/// sections on a page lit by that colour, which rounds its top corners
+/// where it rises over the hero in light mode (`ambientPage(fillHex:)`).
+/// Each section is a header on the page over its content. No glass: this
+/// is scrolling content (B1).
 ///
 /// Lays the page out only. The page scrolls in `TeamPage`'s scroll view,
-/// which draws the team colour behind the summary, pins the crest and name
-/// in the bar, and carries the bottom edge effect under the tab bar. The
-/// summary and the cards scroll together, one after the other, so neither
-/// is ever drawn over the other.
+/// which draws the team colour and its light behind the hero, hands the
+/// hero's colours down (`EnvironmentValues.heroPalette`), and carries the
+/// bar the hero's name hands off to. The hero and the page scroll
+/// together, one after the other, so neither is ever drawn over the other.
 struct TeamHomeLayout<Header: View, Content: View>: View {
     let content: Content
     let header: Header
@@ -1801,6 +2218,7 @@ struct TeamHomeLayout<Header: View, Content: View>: View {
 
     @Environment(\.containerSize) private var containerSize
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.heroPalette) private var palette
     @Environment(TeamPageChrome.self) private var chrome: TeamPageChrome?
 
     /// The widest the page's column runs at regular width (an iPad), where
@@ -1815,53 +2233,51 @@ struct TeamHomeLayout<Header: View, Content: View>: View {
     }
 
     var body: some View {
+        let margin: CGFloat = Theme.Layout.screenMargin(sizeClass)
         VStack(spacing: 0) {
-            header
-                // In line with the cards' column; the team colour behind
-                // it is `TeamPage`'s, full-bleed.
-                .readableContentWidth(columnWidth)
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.size.height
-                } action: { height in
-                    chrome?.headerHeight = height
-                }
+            HeroCollapseFade {
+                header
+                    .heroPalette(palette)
+            }
+            // In line with the page's column; the team colour behind
+            // it is `TeamPage`'s, full-bleed.
+            .readableContentWidth(columnWidth)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
+                chrome?.headerHeight = height
+            }
 
-            VStack(spacing: Theme.Spacing.m) {
+            VStack(spacing: Theme.Layout.sectionGap) {
                 content
             }
-            .padding(Theme.Spacing.m)
-            // A column on an iPad, centred on the grouped page, which
-            // stays full-bleed (B-14); the full width on an iPhone.
+            .environment(\.teamPageRailMargin, margin)
+            .padding(.horizontal, margin)
+            .padding(.top, Theme.Grid.x2)
+            .padding(.bottom, Theme.Layout.tabBarClearance)
+            // A column on an iPad, centred on the page, which stays
+            // full-bleed (B-14); the full width on an iPhone.
             .readableContentWidth(columnWidth)
             // At least a screen tall, so a page still loading covers the hero
             // rather than leaving it showing beneath a short page.
             .frame(maxWidth: .infinity, minHeight: containerSize.height, alignment: .top)
-            .background(Theme.Surface.content, in: Theme.Radius.pageShape)
+            .ambientPage(fillHex: palette.teamFillHex)
         }
     }
 }
 
-/// The one way a section header offers more (F6): a text button, "See All"
-/// and a chevron, in the accent, trailing the title. At least 44 pt tall.
-/// Icons stay for what filters or sorts a section in place.
+/// The one way a section header offers more (F6), in its earlier call
+/// shape: drawn as `HeaderLink` draws it, a text button and a chevron in
+/// the link colour, at least 44 pt tall. Icons stay for what filters or
+/// sorts a section in place.
 struct SeeAllLink: View {
     var title: String = "See All"
     let identifier: String
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 2) {
-                Text(title)
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-                    .imageScale(.small)
-            }
-            .font(.body)
-            .frame(minHeight: 44)
-            .contentShape(.rect)
+        HeaderLink(title, identifier: identifier) {
+            action()
         }
-        .buttonStyle(.borderless)
-        .accessibilityIdentifier(identifier)
     }
 }

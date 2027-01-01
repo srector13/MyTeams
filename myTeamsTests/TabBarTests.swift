@@ -53,6 +53,17 @@ struct TabBarTests {
         }
     }
 
+    @Test("Where the bar floats over the pages' heroes the selected tab is in label ink, whatever the theme")
+    func selectedTabOverAHero() {
+        for theme in BrandTheme.allCases {
+            #expect(HomeTabs.selectedTabUsesLabelInk(theme, floatsOverHero: true), "\(theme)")
+            #expect(
+                HomeTabs.selectedTabUsesLabelInk(theme, floatsOverHero: false) == HomeTabs.selectedTabUsesLabelInk(theme),
+                "\(theme)"
+            )
+        }
+    }
+
     @Test("Reduce Transparency, the system's or the launch stand-in, makes the bar opaque (A1)")
     func opaqueBarUnderReduceTransparency() {
         let off = Theme.LaunchAccessibility(environment: [:])
@@ -520,6 +531,221 @@ struct TeamHeaderSummaryTests {
         // `getNextGame` clamps to the last game once all are played.
         #expect(TeamHeaderSummary.upcoming(games: [game(pointer: 0, completed: true)], nextGame: 0) == nil)
         #expect(TeamHeaderSummary.upcoming(games: [], nextGame: 0) == nil)
+    }
+}
+
+/// What the chip at the foot of a team page's hero says
+/// (`TeamHeroChipContent`).
+@Suite("Team page hero chip")
+struct TeamHeroChipTests {
+    /// Fixed so the labels don't depend on the machine running the tests.
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_US")
+        return calendar
+    }()
+
+    /// Sunday, Oct 4, 2026, 12:00 UTC.
+    private static let now = Date(timeIntervalSince1970: 1_791_115_200)
+
+    private func game(
+        id: String = "1",
+        opponent: String = "Seahawks",
+        score: String = "",
+        opponentScore: String = "",
+        start: Date = TeamHeroChipTests.now.addingTimeInterval(86_400),
+        date: String = "Oct 05, 2026",
+        channel: String = "NBC",
+        home: Bool = false,
+        win: Bool = false,
+        completed: Bool = false,
+        cancelled: Bool = false,
+        postponed: Bool = false,
+        clock: String = "",
+        period: String = ""
+    ) -> Game {
+        Game(
+            team: "Chiefs", opponent: opponent, score: score, opponentScore: opponentScore,
+            time: "", date: date, dateAsDate: start, opponentLogo: "", channel: channel,
+            location: "", gameHome: home, gameID: id, pointer: 0,
+            gameWin: win, completed: completed, competitionName: "",
+            cancelled: cancelled, postponed: postponed, gameClock: clock,
+            gamePeriod: period, gameHalftime: false
+        )
+    }
+
+    private func chip(_ games: [Game], nextGame: Int = 0, liveScores: [String: LiveGameScore] = [:]) -> TeamHeroChipContent? {
+        TeamHeroChipContent(
+            games: games, nextGame: nextGame, liveScores: liveScores,
+            league: .nfl, now: Self.now, calendar: Self.calendar
+        )
+    }
+
+    @Test("The next game: where it is, then when and on what channel")
+    func nextGame() throws {
+        let tomorrow = Self.now.addingTimeInterval(86_400)
+        let upcoming = try #require(chip([game()]))
+        #expect(upcoming.phase == .next)
+        #expect(upcoming.eyebrow == "Next")
+        #expect(upcoming.title == "at Seahawks")
+        let start = GameCardContent.startLabel(for: tomorrow, now: Self.now, calendar: Self.calendar)
+        #expect(start.hasPrefix("Tomorrow "))
+        #expect(upcoming.detail == "\(start) · NBC")
+        #expect(upcoming.game.gameID == "1")
+        #expect(upcoming.spokenLabel == "Next, at Seahawks, \(start) · NBC")
+
+        // At home, and with no channel named, the start stands alone.
+        let home = try #require(chip([game(opponent: "Chargers", channel: "TBD", home: true)]))
+        #expect(home.title == "vs Chargers")
+        #expect(home.detail == start)
+    }
+
+    @Test("Under way: the score leads, the team's first, over the period")
+    func underWay() throws {
+        let playing = game(start: Self.now.addingTimeInterval(-3_600), date: "Oct 04, 2026", clock: "14:14", period: "2")
+        let live = try #require(chip([playing], liveScores: ["1": LiveGameScore(score: 14, opponentScore: 10)]))
+        #expect(live.phase == .live)
+        #expect(live.eyebrow == "Live")
+        #expect(live.title == "14–10 at Seahawks")
+        #expect(live.detail == GameCardContent.liveStage(of: playing, league: LeagueID.nfl.descriptor))
+
+        // No score polled yet: the matchup alone.
+        let unscored = try #require(chip([playing]))
+        #expect(unscored.phase == .live)
+        #expect(unscored.title == "at Seahawks")
+    }
+
+    @Test("Once the schedule has run out, the result it ended on")
+    func lastResult() throws {
+        let last = game(
+            opponent: "Chargers", score: "22", opponentScore: "6",
+            start: Self.now.addingTimeInterval(-86_400), date: "Oct 03, 2026",
+            home: true, win: true, completed: true
+        )
+        let ended = try #require(chip([last]))
+        #expect(ended.phase == .final)
+        #expect(ended.eyebrow == "Final")
+        #expect(ended.title == "vs Chargers")
+        #expect(ended.detail == "W 22–6")
+    }
+
+    @Test("No chip with nothing to show: no games, a game called off, or no opponent named")
+    func nothingToShow() {
+        #expect(chip([]) == nil)
+        #expect(chip([game()], nextGame: 3) == nil)
+        #expect(chip([game(cancelled: true)]) == nil)
+        #expect(chip([game(postponed: true)]) == nil)
+        #expect(chip([game(opponent: "")]) == nil)
+    }
+}
+
+/// How a team page's hero gives way to its bar as the page scrolls
+/// (`TeamHeroCollapse`, `TeamPageChrome`).
+@Suite("Team page hero collapse")
+struct TeamHeroCollapseTests {
+    @Test("The hero's own height is its travel: at rest 0, gone 1, a pull 0")
+    func progress() {
+        #expect(TeamHeroCollapse.progress(offset: 0, heroHeight: 240) == 0)
+        #expect(TeamHeroCollapse.progress(offset: 120, heroHeight: 240) == 0.5)
+        #expect(TeamHeroCollapse.progress(offset: 240, heroHeight: 240) == 1)
+        #expect(TeamHeroCollapse.progress(offset: 900, heroHeight: 240) == 1)
+        #expect(TeamHeroCollapse.progress(offset: -80, heroHeight: 240) == 0)
+        // Before the hero is measured, any scroll counts as collapsed.
+        #expect(TeamHeroCollapse.progress(offset: 0, heroHeight: 0) == 0)
+        #expect(TeamHeroCollapse.progress(offset: 30, heroHeight: 0) == 1)
+    }
+
+    @Test("The offset the hero is drawn from stops at its own range, in whole points")
+    func heldOffset() {
+        #expect(TeamHeroCollapse.heldOffset(100.4, heroHeight: 240) == 100)
+        #expect(TeamHeroCollapse.heldOffset(2_000, heroHeight: 240) == 240)
+        #expect(TeamHeroCollapse.heldOffset(-60, heroHeight: 240) == -60)
+        #expect(TeamHeroCollapse.heldOffset(-900, heroHeight: 240) == -TeamHeroCollapse.maximumPull)
+        #expect(TeamHeroCollapse.heldOffset(50, heroHeight: 0) == 0)
+    }
+
+    @Test("The bar turns to the page's colours once the page is behind its title")
+    func collapsed() {
+        #expect(!TeamHeroCollapse.isCollapsed(offset: 0, heroHeight: 240))
+        #expect(!TeamHeroCollapse.isCollapsed(offset: 240, heroHeight: 240))
+        #expect(TeamHeroCollapse.isCollapsed(offset: 240 + TeamHeroCollapse.barTitleInset, heroHeight: 240))
+        #expect(!TeamHeroCollapse.isCollapsed(offset: 0, heroHeight: 0))
+        #expect(TeamHeroCollapse.isCollapsed(offset: 1, heroHeight: 0))
+    }
+
+    @Test("A pull stretches the light; the watermark drifts at half the page's pace, and not under Reduce Motion")
+    func pullAndDrift() {
+        #expect(TeamHeroCollapse.pull(offset: -40) == 40)
+        #expect(TeamHeroCollapse.pull(offset: 40) == 0)
+        #expect(TeamHeroCollapse.watermarkShift(offset: 100, reduceMotion: false) == -50)
+        #expect(TeamHeroCollapse.watermarkShift(offset: -40, reduceMotion: false) == 0)
+        #expect(TeamHeroCollapse.watermarkShift(offset: 100, reduceMotion: true) == 0)
+    }
+
+    @Test("The hero fades as it scrolls under the bar, and the bar's title takes over in the last quarter")
+    @MainActor
+    func chromeFollowsTheScroll() {
+        let chrome = TeamPageChrome(headerHeight: 240)
+        #expect(chrome.heroContentOpacity == 1)
+        #expect(!chrome.showsBarTitle)
+        #expect(!chrome.isCollapsed)
+
+        chrome.scrolled(to: 120, reduceMotion: false)
+        #expect(chrome.heroContentOpacity == 0.5)
+        #expect(!chrome.showsBarTitle)
+
+        chrome.scrolled(to: 200, reduceMotion: false)
+        #expect(chrome.showsBarTitle)
+        #expect(!chrome.isCollapsed)
+
+        // Well down the page: the hero is drawn as at its foot.
+        chrome.scrolled(to: 1_500, reduceMotion: false)
+        #expect(chrome.heroOffset == 240)
+        #expect(chrome.heroContentOpacity == 0)
+        #expect(chrome.showsBarTitle)
+        #expect(chrome.isCollapsed)
+
+        // Pulled past the top: the hero is whole again.
+        chrome.scrolled(to: -30, reduceMotion: false)
+        #expect(chrome.heroOffset == -30)
+        #expect(chrome.heroContentOpacity == 1)
+        #expect(!chrome.showsBarTitle)
+        #expect(!chrome.isCollapsed)
+    }
+
+    @Test("Under Reduce Motion the bar's title switches near the end of the collapse")
+    @MainActor
+    func chromeReducedMotion() {
+        let chrome = TeamPageChrome(headerHeight: 240)
+        chrome.scrolled(to: 200, reduceMotion: true)
+        #expect(!chrome.showsBarTitle)
+        chrome.scrolled(to: 220, reduceMotion: true)
+        #expect(chrome.showsBarTitle)
+    }
+
+    @Test("A page reopened where it was left knows its bar from its first frame; a hero measured late catches up")
+    @MainActor
+    func chromeRestored() {
+        let reopened = TeamPageChrome(headerHeight: 240, offset: 800)
+        #expect(reopened.isCollapsed)
+        #expect(reopened.showsBarTitle)
+        #expect(reopened.heroContentOpacity == 0)
+
+        let atTop = TeamPageChrome(headerHeight: 240, offset: 0)
+        #expect(!atTop.isCollapsed)
+        #expect(!atTop.showsBarTitle)
+
+        // Scrolled a little before the hero was measured: collapsed until
+        // its height says otherwise.
+        let unmeasured = TeamPageChrome()
+        unmeasured.scrolled(to: 40, reduceMotion: false)
+        #expect(unmeasured.isCollapsed)
+        unmeasured.headerHeight = 240
+        unmeasured.update(reduceMotion: false)
+        #expect(!unmeasured.isCollapsed)
+        #expect(!unmeasured.showsBarTitle)
+        #expect(unmeasured.heroOffset == 40)
     }
 }
 

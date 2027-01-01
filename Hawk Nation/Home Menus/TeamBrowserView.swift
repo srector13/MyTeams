@@ -233,10 +233,11 @@ struct BrowsableSport: Identifiable, Hashable, Sendable {
         return order.map { BrowsableSport(kind: $0, leagues: leagues[$0] ?? []) }
     }()
 
-    /// `labels` as one line, "NBA · WNBA · NCAAM", that wraps only after a
-    /// separator, never before one or inside a league's name: each name
-    /// and the dot after it are held together by no-break spaces, so no
-    /// line starts with "·" (S4).
+    /// `labels` as one line, "NBA · WNBA · NCAAM", which a sport's row
+    /// truncates at its end. Where it does wrap (accessibility text
+    /// sizes), it wraps only after a separator, never before one or inside
+    /// a league's name: each name and the dot after it are held together
+    /// by no-break spaces, so no line starts with "·" (S4).
     static func leagueList(_ labels: [String]) -> String {
         labels
             .map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }
@@ -246,6 +247,34 @@ struct BrowsableSport: Identifiable, Hashable, Sendable {
     /// This sport's leagues as `leagueList(_:)` writes them.
     var leagueLine: String {
         Self.leagueList(leagues.map(\.label))
+    }
+}
+
+/// The reader's teams a sport's or league's row shows at its trailing end,
+/// as crests: which they are, how many are drawn, and what VoiceOver says
+/// in their place.
+enum FollowedTeams {
+    /// The most crests a row draws; VoiceOver counts the rest.
+    static let shown = 3
+
+    /// `teams` with each club once (`TeamSearch.clubGroups(from:)`), so a
+    /// club followed under its league and a cup is one crest.
+    static func clubs(_ teams: [TeamRef]) -> [TeamRef] {
+        TeamSearch.clubGroups(from: teams).map(\.canonical)
+    }
+
+    /// "Following Chiefs", "Following Chiefs and Royals", "Following
+    /// Chiefs, Royals and Jayhawks", then "Following Chiefs, Royals,
+    /// Jayhawks and 2 more" past `shown`. `nil` for no names.
+    static func accessibilityLabel(_ names: [String]) -> String? {
+        guard let first = names.first else { return nil }
+        let named = Array(names.prefix(shown))
+        let more = names.count - named.count
+        if more > 0 {
+            return "Following \(named.joined(separator: ", ")) and \(more) more"
+        }
+        guard named.count > 1, let last = named.last else { return "Following \(first)" }
+        return "Following \(named.dropLast().joined(separator: ", ")) and \(last)"
     }
 }
 
@@ -308,6 +337,10 @@ struct ConferenceSection: Identifiable, Hashable, Sendable {
 /// Sport"), but a team's row opens its full page on the tab's stack, with
 /// a follow button at its trailing end that follows without leaving; the
 /// teams last opened come first, under "Recently Viewed" (`RecentTeams`).
+///
+/// Every page is a list on the brand theme's field (`View.themedList()`):
+/// section titles on the page, each section's rows in one card
+/// (`View.listCardRow(_:)`).
 struct TeamBrowserView: View {
     var title = "Teams"
     /// Set when the picker is onboarding's last step; `nil` everywhere else.
@@ -362,6 +395,7 @@ struct TeamBrowserView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The brand theme, whose accent tints the picker however it's
     /// presented, never the system's blue (O3).
@@ -384,11 +418,11 @@ struct TeamBrowserView: View {
     @State private var resolvedRecents: [TeamRef.ID: TeamRef] = [:]
 
     /// A row's crest, which scales with the team name beside it (B-3).
-    @ScaledMetric(relativeTo: .body) private var crestSize: CGFloat = 24
+    @ScaledMetric(relativeTo: .body) private var crestSize: CGFloat = Theme.Layout.Crest.s
 
     /// The tile a sport or league row leads with, which scales with its
     /// title.
-    @ScaledMetric(relativeTo: .headline) private var tileSize: CGFloat = 40
+    @ScaledMetric(relativeTo: .headline) private var tileSize: CGFloat = Theme.Layout.Crest.m
 
     private var store: FavoritesStore { .shared }
 
@@ -453,9 +487,11 @@ struct TeamBrowserView: View {
             // Edit only once there's an order to change or a team to remove
             // in bulk: an empty list has nothing to edit. Onboarding's picks
             // are a short list, removed with a tap or a swipe. The search
-            // tab's teams are edited in Settings.
+            // tab's teams are edited in Settings. Onboarding's step is
+            // titled on the page, centred, as its other steps are
+            // (`onboardingIntro`), so its bar holds Skip alone.
             page(
-                onboarding == nil ? title : OnboardingTeamsStep.title,
+                onboarding == nil ? title : "",
                 showsEditButton: onboarding == nil && searchTab == nil && myTeams.count > 1,
                 isRoot: true
             ) {
@@ -463,26 +499,11 @@ struct TeamBrowserView: View {
                     searchTabRoot
                 } else {
                     if onboarding != nil {
-                        Section {
-                            Text(OnboardingTeamsStep.caption)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .accessibilityIdentifier("onboarding.teams")
+                        onboardingIntro
                     }
 
                     if !myTeams.isEmpty {
-                        Section(myTeamsHeader) {
-                            ForEach(myTeams) { team in
-                                row(team)
-                                    .swipeActions {
-                                        Button("Remove", role: .destructive) {
-                                            store.remove(team.id)
-                                        }
-                                    }
-                            }
-                            .onMove { moveMyTeams(from: $0, to: $1) }
-                        }
+                        myTeamsSection
                     }
 
                     sportsSection
@@ -545,7 +566,7 @@ struct TeamBrowserView: View {
     /// is a query, under the shared search field and Done button. With the
     /// field focused and still empty, recent searches come first.
     /// In onboarding (`onboarding`) the search field stays in view under
-    /// the title, Skip leads the first page in place of the checkmark, and
+    /// the bar, Skip leads the first page in place of the checkmark, and
     /// Done sits below every page.
     private func page<Content: View>(
         _ title: String,
@@ -566,6 +587,9 @@ struct TeamBrowserView: View {
                 rows
             }
         }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(Theme.Layout.sectionGap)
+        .themedList()
         .searchable(
             text: $query,
             isPresented: $isSearchPresented,
@@ -625,40 +649,82 @@ struct TeamBrowserView: View {
     private func onboardingDoneBar(_ onboarding: OnboardingTeams) -> some View {
         let picked = store.teamIDs.count
         let canFinish = OnboardingTeamsStep.canFinish(pickedCount: picked)
-        return VStack(spacing: Theme.Spacing.xs) {
-            Button {
+        return VStack(spacing: Theme.Grid.x1) {
+            OnboardingActionButton(
+                OnboardingTeamsStep.doneTitle(pickedCount: picked),
+                identifier: "onboarding.teams.done"
+            ) {
                 onboarding.onDone()
-            } label: {
-                Text(OnboardingTeamsStep.doneTitle(pickedCount: picked))
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
             .disabled(!canFinish)
             .accessibilityHint(canFinish ? "Goes to Home with your teams." : "Pick a team first.")
-            .accessibilityIdentifier("onboarding.teams.done")
 
             if !canFinish {
                 Text(OnboardingTeamsStep.disabledNote)
-                    .font(Theme.Typography.footnote)
+                    .font(Theme.Typography.metadata)
                     .foregroundStyle(Theme.Palette.metadata)
                     .multilineTextAlignment(.center)
             }
         }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.m)
+        .padding(.horizontal, Theme.Layout.cardPadding)
+        .padding(.top, Theme.Grid.x1)
+        .padding(.bottom, Theme.Grid.x2)
+    }
+
+    /// Onboarding's step, named on the page as its other steps are: the
+    /// headline and what picking does, centred, on the page itself.
+    private var onboardingIntro: some View {
+        Section {
+            VStack(spacing: Theme.Grid.x1) {
+                Text(OnboardingTeamsStep.title)
+                    .screenTitleFont()
+                    .foregroundStyle(Color.primary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(OnboardingTeamsStep.caption)
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.Palette.metadata)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+        .accessibilityIdentifier("onboarding.teams")
+    }
+
+    /// The reader's teams, to reorder, or remove with a tap or a swipe.
+    private var myTeamsSection: some View {
+        let teams: [TeamRef] = myTeams
+        return Section {
+            ForEach(teams) { team in
+                row(team)
+                    .browserRow(ListCardPosition.of(team, in: teams))
+                    .swipeActions {
+                        Button("Remove", role: .destructive) {
+                            store.remove(team.id)
+                        }
+                    }
+            }
+            .onMove { moveMyTeams(from: $0, to: $1) }
+        } header: {
+            ListPageHeader(myTeamsHeader)
+        }
     }
 
     /// The sports, each opening its leagues.
     private var sportsSection: some View {
-        Section(sportsHeader) {
-            ForEach(BrowsableSport.all) { sport in
+        let sports: [BrowsableSport] = BrowsableSport.all
+        return Section {
+            ForEach(sports) { sport in
                 NavigationLink(value: Route.sport(sport.kind)) {
                     sportRow(sport)
                 }
+                .browserRow(ListCardPosition.of(sport, in: sports))
                 .accessibilityIdentifier("teamBrowser.sport.\(sport.kind.rawValue)")
             }
+        } header: {
+            ListPageHeader(sportsHeader)
         }
     }
 
@@ -671,17 +737,14 @@ struct TeamBrowserView: View {
             Section {
                 ForEach(recent) { team in
                     searchRow(team, identifier: "search.recent")
+                        .browserRow(ListCardPosition.of(team, in: recent))
                 }
             } header: {
-                HStack {
-                    Text("Recently Viewed")
-                    Spacer()
-                    Button("Clear") {
+                ListPageHeader("Recently Viewed") {
+                    HeaderLink("Clear", showsChevron: false, identifier: "search.recent.clear") {
                         recentTeamIDs = ""
                     }
-                    .font(.subheadline)
                     .accessibilityLabel("Clear recently viewed teams")
-                    .accessibilityIdentifier("search.recent.clear")
                 }
             }
         }
@@ -703,19 +766,18 @@ struct TeamBrowserView: View {
 
     /// A sport's leagues.
     private func leaguesPage(_ kind: SportKind) -> some View {
-        let leagues = BrowsableSport.all.first { $0.kind == kind }?.leagues ?? []
+        let leagues: [BrowsableLeague] = BrowsableSport.all.first { $0.kind == kind }?.leagues ?? []
         return page(kind.browserTitle) {
             Section {
                 ForEach(leagues) { item in
                     NavigationLink(value: Route.league(item.league)) {
-                        leagueRow(item)
+                        leagueRow(item, symbol: kind.browserSymbol)
                     }
+                    .browserRow(ListCardPosition.of(item, in: leagues))
                     .accessibilityIdentifier("teamBrowser.league.\(item.label)")
                 }
             } header: {
-                Text("Leagues")
-            } footer: {
-                Text(leagues.count == 1 ? "1 league" : "\(leagues.count) leagues")
+                ListPageHeader("Leagues")
             }
         }
     }
@@ -727,23 +789,25 @@ struct TeamBrowserView: View {
     /// conference (`ConferenceSection.sections`); any other list is one
     /// alphabetical section.
     private func teamsPage(_ league: LeagueID) -> some View {
-        let leagueTeams = teams(in: league)
-        let conferences = league.isCollege ? ConferenceSection.sections(leagueTeams) : []
+        let leagueTeams: [TeamRef] = teams(in: league)
+        let conferences: [ConferenceSection] = league.isCollege ? ConferenceSection.sections(leagueTeams) : []
         return page(league.descriptor.displayName) {
             if conferences.isEmpty {
                 Section {
                     if catalogs[league] == nil {
                         ProgressView()
                             .frame(maxWidth: .infinity)
+                            .browserRow(.only)
                     }
                     ForEach(leagueTeams) { team in
                         row(team)
+                            .browserRow(ListCardPosition.of(team, in: leagueTeams))
                     }
                 } header: {
-                    Text(league.badge)
+                    groupHeader(league.badge)
                 } footer: {
                     if catalogs[league] != nil {
-                        Text(teamCount(leagueTeams.count))
+                        ListFootnote(teamCount(leagueTeams.count))
                     }
                 }
             } else {
@@ -751,15 +815,16 @@ struct TeamBrowserView: View {
                     Section {
                         ForEach(section.teams) { team in
                             row(team)
+                                .browserRow(ListCardPosition.of(team, in: section.teams))
                         }
                     } header: {
                         // Teams in no listed conference (other divisions)
                         // go under the league's badge, as the one section did.
-                        Text(section.conference ?? league.badge)
+                        groupHeader(section.conference ?? league.badge)
                     } footer: {
                         // The league's count once, under its last section.
                         if section.id == conferences.last?.id {
-                            Text(teamCount(leagueTeams.count))
+                            ListFootnote(teamCount(leagueTeams.count))
                         }
                     }
                 }
@@ -772,96 +837,89 @@ struct TeamBrowserView: View {
 
     // MARK: Rows
 
-    /// A sport: its glyph, name, leagues, and how many of its teams the
-    /// reader follows.
+    /// A sub-group's label over its card (a conference, or a league's one
+    /// list of teams), on the margin its rows keep.
+    private func groupHeader(_ title: String) -> some View {
+        ListGroupHeader(title)
+            .frame(minHeight: Theme.Layout.headerHeight, alignment: .leading)
+            .listRowInsets(EdgeInsets(
+                top: 0,
+                leading: Theme.Layout.cardPadding,
+                bottom: Theme.Layout.headerToContent,
+                trailing: Theme.Layout.cardPadding
+            ))
+    }
+
+    /// The tile a sport's or league's row leads with: the sport's symbol.
+    private func symbolTile(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(Theme.Typography.body)
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(Theme.Palette.link)
+            .frame(width: tileSize, height: tileSize)
+            .background(.tint.opacity(0.15), in: Theme.Radius.smallShape)
+            .accessibilityHidden(true)
+    }
+
+    /// A row that opens a sport or a league: its tile, its name over one
+    /// line of detail, and the reader's teams in it as crests
+    /// (`FollowedCrests`). The detail keeps to one line, truncated, so the
+    /// rows are one height; it wraps at accessibility text sizes.
+    private func browseRow(symbol: String, title: String, detail: String, followed: [TeamRef]) -> some View {
+        HStack(spacing: Theme.Grid.x2) {
+            symbolTile(symbol)
+
+            VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
+                Text(title)
+                    .font(Theme.Typography.headline)
+                    .foregroundStyle(Color.primary)
+                Text(detail)
+                    .font(Theme.Typography.row)
+                    .foregroundStyle(Theme.Palette.metadata)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+            }
+            // The row's separator starts where its words do.
+            .alignmentGuide(.listRowSeparatorLeading) { dimensions in
+                dimensions[.leading]
+            }
+
+            Spacer(minLength: Theme.Grid.x1)
+
+            FollowedCrests(teams: followed, size: crestSize)
+        }
+        .padding(.vertical, Theme.Grid.x1)
+        .frame(minHeight: Theme.Layout.Row.double)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// A sport: its glyph, its name, its leagues on one line, and the
+    /// reader's teams in it.
     private func sportRow(_ sport: BrowsableSport) -> some View {
         let leagueIDs = Set(sport.leagues.map(\.league))
-        let followed = TeamSearch.clubCount(myTeams.filter { leagueIDs.contains($0.league) })
-        let loaded = sport.leagues.compactMap { catalogs[$0.league]?.count }
-        var detail = sport.leagues.count == 1 ? "1 league" : "\(sport.leagues.count) leagues"
-        if loaded.count == sport.leagues.count {
-            detail += " · " + teamCount(loaded.reduce(0, +))
-        }
-
-        return HStack(spacing: Theme.Spacing.m) {
-            Image(systemName: sport.kind.browserSymbol)
-                .font(.title3)
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.tint)
-                .frame(width: tileSize, height: tileSize)
-                .background(.tint.opacity(0.15), in: Theme.Radius.innerShape)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(sport.kind.browserTitle)
-                    .font(.headline)
-                // Wraps between leagues only, never before a "·" (S4).
-                Text(sport.leagueLine)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                // Information, so the readable grey, not tertiary (F1, S4).
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(Theme.Palette.metadata)
-            }
-
-            Spacer(minLength: 0)
-
-            followedBadge(followed)
-        }
-        .padding(.vertical, Theme.Spacing.xs)
-        .accessibilityElement(children: .combine)
+        return browseRow(
+            symbol: sport.kind.browserSymbol,
+            title: sport.kind.browserTitle,
+            detail: sport.leagueLine,
+            followed: FollowedTeams.clubs(myTeams.filter { leagueIDs.contains($0.league) })
+        )
     }
 
-    /// A league: its badge, full name, team count, and how many of its
-    /// teams the reader follows.
-    private func leagueRow(_ item: BrowsableLeague) -> some View {
-        let name = item.league.descriptor.displayName
-        let followed = TeamSearch.clubCount(myTeams.filter { $0.league == item.league })
-        return HStack(spacing: Theme.Spacing.m) {
-            Text(item.label)
-                .font(.caption.weight(.heavy))
-                .minimumScaleFactor(0.6)
-                .lineLimit(1)
-                .foregroundStyle(.tint)
-                .padding(.horizontal, Theme.Spacing.xs)
-                .frame(minWidth: tileSize, minHeight: tileSize)
-                .background(.tint.opacity(0.15), in: Theme.Radius.innerShape)
-                .accessibilityHidden(name == item.label)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .font(.headline)
-                Group {
-                    if let teams = catalogs[item.league] {
-                        Text(teamCount(teams.count))
-                    } else {
-                        Text("Loading teams…")
-                    }
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 0)
-
-            followedBadge(followed)
-        }
-        .padding(.vertical, Theme.Spacing.xs)
-        .accessibilityElement(children: .combine)
+    /// A league: its sport's glyph, its full name, its short name and team
+    /// count, and the reader's teams in it.
+    private func leagueRow(_ item: BrowsableLeague, symbol: String) -> some View {
+        browseRow(
+            symbol: symbol,
+            title: item.league.descriptor.displayName,
+            detail: leagueDetail(item),
+            followed: FollowedTeams.clubs(myTeams.filter { $0.league == item.league })
+        )
     }
 
-    /// How many of a sport's or league's teams the reader follows; nothing
-    /// when none.
-    @ViewBuilder
-    private func followedBadge(_ count: Int) -> some View {
-        if count > 0 {
-            Label("\(count)", systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(.tint)
-                .accessibilityLabel("\(count) followed")
-        }
+    /// A league row's second line: "NBA · 30 teams", or the count alone
+    /// for a league whose short name is its name.
+    private func leagueDetail(_ item: BrowsableLeague) -> String {
+        let count: String = catalogs[item.league].map { teamCount($0.count) } ?? "Loading teams…"
+        return item.label == item.league.descriptor.displayName ? count : "\(item.label) · \(count)"
     }
 
     private func teamCount(_ count: Int) -> String {
@@ -870,24 +928,32 @@ struct TeamBrowserView: View {
 
     @ViewBuilder
     private var searchResults: some View {
-        let local = localMatches
+        let local: [ClubGroup] = localMatches
         if !local.isEmpty {
-            Section("Results") {
+            Section {
                 ForEach(local) { club in
                     row(club.canonical, club: club, fromSearch: true)
+                        .browserRow(ListCardPosition.of(club, in: local))
                 }
+            } header: {
+                ListPageHeader("Results")
             }
         } else if !remoteHits.isEmpty {
-            Section("From ESPN") {
+            Section {
                 ForEach(remoteHits) { team in
                     row(team, fromSearch: true)
+                        .browserRow(ListCardPosition.of(team, in: remoteHits))
                 }
+            } header: {
+                ListPageHeader("From ESPN")
             }
         } else if isSearchingRemotely {
             ProgressView()
                 .frame(maxWidth: .infinity)
+                .browserRow(.only)
         } else {
             ContentUnavailableView.search(text: query)
+                .listCardRow(.only)
         }
     }
 
@@ -897,18 +963,15 @@ struct TeamBrowserView: View {
         Section {
             ForEach(recents) { recent in
                 recentRow(recent)
+                    .browserRow(ListCardPosition.of(recent, in: recents))
             }
         } header: {
-            HStack {
-                Text("Recent")
-                Spacer()
-                Button("Clear") {
+            ListPageHeader("Recent") {
+                HeaderLink("Clear", showsChevron: false, identifier: "teamBrowser.recent.clear") {
                     RecentSearches.clear()
                     recents = []
                 }
-                .font(.subheadline)
                 .accessibilityLabel("Clear recent searches")
-                .accessibilityIdentifier("teamBrowser.recent.clear")
             }
         }
     }
@@ -917,15 +980,16 @@ struct TeamBrowserView: View {
         Button {
             query = recent.query
         } label: {
-            HStack(spacing: Theme.Spacing.m) {
+            HStack(spacing: Theme.Grid.x1) {
                 TeamLogo(team: recent.team, size: crestSize)
                     .frame(width: crestSize, height: crestSize)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
                     Text(recent.team.displayName)
+                        .font(Theme.Typography.body)
                         .foregroundStyle(Color.primary)
                     Text("“\(recent.query)”")
-                        .font(.caption)
+                        .font(Theme.Typography.metadata)
                         .foregroundStyle(Theme.Palette.metadata)
                 }
 
@@ -935,7 +999,8 @@ struct TeamBrowserView: View {
                     .foregroundStyle(.tertiary)
                     .accessibilityHidden(true)
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Theme.Grid.x1)
+            .frame(minHeight: Theme.Layout.Row.double)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(recent.team.displayName), searched \(recent.query)")
@@ -975,9 +1040,9 @@ struct TeamBrowserView: View {
         }
     }
 
-    /// A team row's crest, name and league chips.
+    /// A team row's crest, name and league badges.
     private func teamLabel(_ team: TeamRef, otherBadges: [String]) -> some View {
-        HStack(spacing: Theme.Spacing.m) {
+        HStack(spacing: Theme.Grid.x1) {
             TeamLogo(team: team, size: crestSize)
                 .frame(width: crestSize, height: crestSize)
 
@@ -985,26 +1050,16 @@ struct TeamBrowserView: View {
             // `.primary` and `.secondary` take the tint, and every team
             // read as a link.
             Text(team.displayName)
+                .font(Theme.Typography.body)
                 .foregroundStyle(Color.primary)
 
             // Always shown: "Kansas City" is four teams in four leagues.
-            Text(team.league.badge)
-                .font(.caption2.weight(.semibold))
-                .padding(.vertical, 2)
-                .padding(.horizontal, 6)
-                .foregroundStyle(Theme.Palette.metadata)
-                .background(Color.secondary.opacity(0.15))
-                .clipShape(.capsule)
+            LeagueBadge(text: team.league.badge, isOutlined: false)
 
             // The club's other leagues, cups last. Only labels: a tap
             // anywhere on the row follows (or opens) the club.
             ForEach(otherBadges, id: \.self) { badge in
-                Text(badge)
-                    .font(.caption2.weight(.semibold))
-                    .padding(.vertical, 2)
-                    .padding(.horizontal, 6)
-                    .foregroundStyle(Theme.Palette.metadata)
-                    .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.3)))
+                LeagueBadge(text: badge, isOutlined: true)
             }
         }
     }
@@ -1021,9 +1076,21 @@ struct TeamBrowserView: View {
         }
     }
 
+    /// The mark at a team row's end: followed, a filled check in the link
+    /// colour; otherwise `unfollowedSymbol` in grey. Hierarchical, and
+    /// replaced rather than swapped, so following reads as one symbol
+    /// changing state (B-2).
+    private func followMark(followed: Bool, unfollowedSymbol: String) -> some View {
+        Image(systemName: followed ? "checkmark.circle.fill" : unfollowedSymbol)
+            .symbolRenderingMode(.hierarchical)
+            .contentTransition(.symbolEffect(.replace))
+            .foregroundStyle(followed ? AnyShapeStyle(Theme.Palette.link) : AnyShapeStyle(.secondary))
+            .imageScale(.large)
+    }
+
     /// A team to follow or unfollow. Given its `club`, as search results are,
     /// the row stands for the club in every league it was found in: it is
-    /// followed under any of them, and the other leagues show as chips.
+    /// followed under any of them, and the other leagues show as badges.
     /// Following one from a search records it in `recents`.
     private func followRow(_ team: TeamRef, club: ClubGroup?, fromSearch: Bool) -> some View {
         let followed = isFollowed(team, club: club)
@@ -1031,23 +1098,18 @@ struct TeamBrowserView: View {
         return Button {
             toggleFollow(team, club: club, wasFollowed: followed, fromSearch: fromSearch)
         } label: {
-            HStack(spacing: Theme.Spacing.m) {
+            HStack(spacing: Theme.Grid.x1) {
                 teamLabel(team, otherBadges: otherBadges)
 
                 Spacer(minLength: 0)
 
-                // Hierarchical, and replaced rather than swapped, so
-                // following reads as one symbol changing state (B-2).
-                Image(systemName: followed ? "checkmark.circle.fill" : "circle")
-                    .symbolRenderingMode(.hierarchical)
-                    .contentTransition(.symbolEffect(.replace))
-                    .foregroundStyle(followed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    .imageScale(.large)
+                followMark(followed: followed, unfollowedSymbol: "circle")
                     // The store changes outside any animation; the replace
                     // effect needs one to play. None under Reduce Motion.
                     .motionAnimation(Theme.Motion.stateChange, value: followed)
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Theme.Grid.x1)
+            .frame(minHeight: Theme.Layout.Row.double)
         }
         // A success tap on follow, a lighter one on unfollow (B-4, X-11).
         .sensoryFeedback(trigger: followed) { _, nowFollowed in
@@ -1076,14 +1138,15 @@ struct TeamBrowserView: View {
     ) -> some View {
         let followed = isFollowed(team, club: club)
         let otherBadges = club?.otherLeagues.map(\.badge) ?? []
-        return HStack(spacing: Theme.Spacing.s) {
+        return HStack(spacing: Theme.Grid.x1) {
             // Plain and borderless, so the list leaves each button its own
             // taps rather than making the whole row one.
             Button {
                 openTeam(team)
             } label: {
                 teamLabel(team, otherBadges: otherBadges)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.vertical, Theme.Grid.x1)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Layout.Row.double, alignment: .leading)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -1099,17 +1162,14 @@ struct TeamBrowserView: View {
     }
 
     /// A search row's follow control: a plus, followed a filled checkmark
-    /// in the tint, as the picker's rows show it. Its own 44-point target.
+    /// in the link colour, as the picker's rows show it. Its own 44-point
+    /// target.
     private func followButton(_ team: TeamRef, club: ClubGroup?, followed: Bool, fromSearch: Bool) -> some View {
         Button {
             toggleFollow(team, club: club, wasFollowed: followed, fromSearch: fromSearch)
         } label: {
-            Image(systemName: followed ? "checkmark.circle.fill" : "plus.circle")
-                .symbolRenderingMode(.hierarchical)
-                .contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(followed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                .imageScale(.large)
-                .frame(minWidth: 44, minHeight: 44)
+            followMark(followed: followed, unfollowedSymbol: "plus.circle")
+                .frame(minWidth: Theme.Layout.minimumHitTarget, minHeight: Theme.Layout.minimumHitTarget)
                 .contentShape(.rect)
                 // The store changes outside any animation; the replace
                 // effect needs one to play. None under Reduce Motion.
@@ -1173,6 +1233,72 @@ struct TeamBrowserView: View {
             : ids.count
         myTeams.move(fromOffsets: source, toOffset: destination)
         store.move(from: storeSource, to: storeDestination)
+    }
+}
+
+// MARK: - Row pieces
+
+private extension View {
+    /// A row of one of the picker's cards: on the card's own padding, with
+    /// the card's corners where the row is its first or last
+    /// (`View.listCardRow(_:)`). The row's content sets its own height.
+    func browserRow(_ position: ListCardPosition) -> some View {
+        listRowInsets(EdgeInsets(
+            top: 0,
+            leading: Theme.Layout.cardPadding,
+            bottom: 0,
+            trailing: Theme.Layout.cardPadding
+        ))
+        .listCardRow(position)
+    }
+}
+
+/// The reader's teams in a sport or league, at its row's trailing end: up
+/// to `FollowedTeams.shown` crests, overlapped, read by VoiceOver as
+/// "Following Chiefs". Nothing for no teams.
+private struct FollowedCrests: View {
+    let teams: [TeamRef]
+    let size: CGFloat
+
+    var body: some View {
+        if let label = FollowedTeams.accessibilityLabel(teams.map(\.shortName)) {
+            HStack(spacing: -Theme.Grid.x1) {
+                ForEach(Array(teams.prefix(FollowedTeams.shown))) { team in
+                    TeamLogo(team: team, size: size)
+                        .frame(width: size, height: size)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+        }
+    }
+}
+
+/// A league's short name beside a team's: filled for the league the row
+/// stands for, outlined for the club's other leagues.
+private struct LeagueBadge: View {
+    let text: String
+    let isOutlined: Bool
+
+    var body: some View {
+        Text(text)
+            .font(Theme.Typography.pill)
+            .foregroundStyle(Theme.Palette.metadata)
+            .lineLimit(1)
+            .padding(.vertical, Theme.Grid.half)
+            .padding(.horizontal, Theme.Grid.x1)
+            .background {
+                if !isOutlined {
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.15))
+                }
+            }
+            .overlay {
+                if isOutlined {
+                    Capsule()
+                        .strokeBorder(Color.secondary.opacity(0.3))
+                }
+            }
     }
 }
 

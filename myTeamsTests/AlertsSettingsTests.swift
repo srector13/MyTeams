@@ -151,6 +151,24 @@ struct AlertsSettingsTests {
         #expect(AlertsSummary.value(permission: .notDetermined, anyTeamOn: true) == "Off")
     }
 
+    @Test("While notifications are off, Settings' Alerts row says so and offers the banner's own way to turn them on")
+    func summaryWhileOff() {
+        #expect(AlertsSummary.turnOnTitle == "Turn On")
+        // Nothing until the permission is read, and nothing once allowed.
+        #expect(AlertsSummary.note(permission: nil) == nil)
+        #expect(AlertsSummary.turnOnAction(permission: nil) == nil)
+        #expect(AlertsSummary.note(permission: .granted) == nil)
+        #expect(AlertsSummary.turnOnAction(permission: .granted) == nil)
+        // Never asked: the prompt. Declined: Settings, the only way back.
+        #expect(AlertsSummary.note(permission: .notDetermined) == "Notifications are off")
+        #expect(AlertsSummary.turnOnAction(permission: .notDetermined) == .ask)
+        #expect(AlertsSummary.note(permission: .denied) == "Notifications are off")
+        #expect(AlertsSummary.turnOnAction(permission: .denied) == .openSettings)
+        for permission in [AlertPermission.notDetermined, .denied, .granted] {
+            #expect(AlertsSummary.turnOnAction(permission: permission) == AlertsStatusRow.notifications(permission).action)
+        }
+    }
+
     @Test("The finals toggle reads Final Scores")
     func kindTitles() {
         #expect(ScoreAlertKind.finals.title == "Final Scores")

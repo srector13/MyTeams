@@ -323,9 +323,15 @@ struct Home: View {
             }
         }
         // The selected tab in full-strength label ink where the theme's
-        // accent is a grey dimmer than the other tabs' labels (A4). Each
+        // accent is a grey dimmer than the other tabs' labels (A4), and at
+        // regular width, where the bar floats over each page's hero and an
+        // accent on a team colour's glass can't be relied on to read. Each
         // tab's page puts the theme's tint back (`TabPageChrome`).
-        .tint(HomeTabs.selectedTabUsesLabelInk(brandTheme) ? Color.primary : brandTheme.accentColor)
+        .tint(
+            HomeTabs.selectedTabUsesLabelInk(brandTheme, floatsOverHero: sizeClass == .regular)
+                ? Color.primary
+                : brandTheme.accentColor
+        )
         // The bar shrinks to the selected tab as the page scrolls down and
         // comes back on scrolling up or a tap, as the system's apps do.
         .tabBarMinimizeBehavior(voiceOver || switchControl ? .never : .onScrollDown)
@@ -718,34 +724,145 @@ final class TeamNavigator {
     }
 }
 
-/// What a team page's scrolling content tells the page around it
-/// (`TeamPage`): how tall the summary at the top of the page is. Set only
-/// as that changes, never per scrolled frame.
+/// How a team page's hero gives way to its bar as the page scrolls, as
+/// plain arithmetic on the scroll offset: 0 at rest, rising as the page
+/// scrolls up, negative on a pull. The hero starts at the bar's foot, so
+/// its own height is the whole of its travel.
+enum TeamHeroCollapse {
+    /// The furthest pull the hero's light stretches with.
+    static let maximumPull: CGFloat = 240
+
+    /// How far past the hero's foot the page travels before the bar is
+    /// drawn for the page rather than the hero: half the bar's row, when
+    /// the page's edge is behind the bar's title.
+    static let barTitleInset: CGFloat = 22
+
+    /// How far the hero has scrolled under the bar, 0 at rest to 1 once
+    /// the page has reached the bar (`Theme.heroCollapseProgress`). Before
+    /// the hero has been measured, any scroll at all counts as collapsed.
+    static func progress(offset: CGFloat, heroHeight: CGFloat) -> CGFloat {
+        Theme.heroCollapseProgress(offset: offset, heroHeight: max(heroHeight, 0), barHeight: 0)
+    }
+
+    /// `offset` held to the range the hero's drawing depends on, in whole
+    /// points: a pull no further than `maximumPull`, a scroll no further
+    /// than the hero's height. Past either the hero is drawn the same, so
+    /// the rest of the page scrolls without redrawing it.
+    static func heldOffset(_ offset: CGFloat, heroHeight: CGFloat) -> CGFloat {
+        min(max(offset, -maximumPull), max(heroHeight, 0)).rounded()
+    }
+
+    /// Whether the page has scrolled up behind the bar's title, when the
+    /// bar turns from the hero's colours to the page's.
+    static func isCollapsed(offset: CGFloat, heroHeight: CGFloat) -> Bool {
+        guard heroHeight > 0 else { return offset > 0 }
+        return offset >= heroHeight + barTitleInset
+    }
+
+    /// How far the page is pulled down past its top; 0 when it isn't.
+    static func pull(offset: CGFloat) -> CGFloat {
+        max(-offset, 0)
+    }
+
+    /// How far the hero's watermark has moved up: half as far as the page
+    /// has scrolled, so it drifts behind the hero's text. Still under
+    /// Reduce Motion, and on a pull.
+    static func watermarkShift(offset: CGFloat, reduceMotion: Bool) -> CGFloat {
+        reduceMotion ? 0 : -max(offset, 0) / 2
+    }
+}
+
+/// What a team page's scrolling content and the page around it
+/// (`TeamPage`) tell each other: how tall the hero at the top of the page
+/// is, and how far it has collapsed under the bar. The offset is held to
+/// the hero's own range and the two flags change only as a threshold is
+/// crossed, so scrolling the rest of the page redraws nothing.
 @MainActor
 @Observable
 final class TeamPageChrome {
-    /// The summary's height (`TeamPageHeader`), which the team colour
-    /// behind it must cover.
-    var headerHeight: CGFloat = 0
+    /// The hero's height (`TeamPageHeader`), from the bar's foot to the
+    /// page's top, which the team colour behind it must cover.
+    var headerHeight: CGFloat
+
+    /// The page's scroll offset within the hero's range
+    /// (`TeamHeroCollapse.heldOffset`): what the hero's fade, the bar
+    /// title's and the backdrop's stretch are drawn from.
+    private(set) var heroOffset: CGFloat = 0
+
+    /// Whether the bar's title has taken over from the hero's name, and
+    /// speaks for the page to VoiceOver.
+    private(set) var showsBarTitle = false
+
+    /// Whether the page has scrolled up behind the bar
+    /// (`TeamHeroCollapse.isCollapsed`), which is then drawn for the page
+    /// rather than for the hero.
+    private(set) var isCollapsed = false
+
+    /// The page's scroll offset as last reported, whatever its range.
+    @ObservationIgnored private var offset: CGFloat
 
     /// What pulling the page down does: set by the content, which owns the
     /// team's model (`TeamModel.refreshAll()`, C-1). Not drawn, so not
     /// observed.
     @ObservationIgnored var refresh: (@MainActor @Sendable () async -> Void)?
+
+    /// A page opened where it was left: the hero's height as last measured
+    /// and the offset the page is about to be restored to, so a reopened
+    /// page draws its bar right from its first frame.
+    init(headerHeight: CGFloat = 0, offset: CGFloat = 0) {
+        self.headerHeight = headerHeight
+        self.offset = offset
+        update(reduceMotion: false)
+    }
+
+    /// How far the hero has collapsed, 0 to 1.
+    var collapseProgress: CGFloat {
+        TeamHeroCollapse.progress(offset: heroOffset, heroHeight: headerHeight)
+    }
+
+    /// The hero's own opacity: it fades out as it scrolls under the bar.
+    var heroContentOpacity: CGFloat {
+        1 - collapseProgress
+    }
+
+    /// The page scrolled to `offset`.
+    func scrolled(to offset: CGFloat, reduceMotion: Bool) {
+        self.offset = offset
+        update(reduceMotion: reduceMotion)
+    }
+
+    /// Works the hero's state out again from the last offset: after a
+    /// scroll, or once the hero's height is known or has changed.
+    func update(reduceMotion: Bool) {
+        let held = TeamHeroCollapse.heldOffset(offset, heroHeight: headerHeight)
+        if held != heroOffset {
+            heroOffset = held
+        }
+        let progress = TeamHeroCollapse.progress(offset: offset, heroHeight: headerHeight)
+        let shows = Theme.heroCompactOpacity(progress: progress, reduceMotion: reduceMotion) > 0
+        if shows != showsBarTitle {
+            showsBarTitle = shows
+        }
+        let collapsed = TeamHeroCollapse.isCollapsed(offset: offset, heroHeight: headerHeight)
+        if collapsed != isCollapsed {
+            isCollapsed = collapsed
+        }
+    }
 }
 
-/// One team's scrolling page: the team's crest and name pinned in the
-/// navigation bar over the team colour, and below it the page — the
-/// record and next game over the team colour, then the page of cards
+/// One team's scrolling page: a hero in the team's colour that runs up
+/// under the status bar, holding the team's crest and name, record and
+/// next game, and below it the page of sections, lit by the same colour
 /// (UI-1, t_5478d64e).
 ///
-/// Layered back to front, so the bar's content is never drawn under or
-/// over the cards by construction: the team colour; the scroll view; an
-/// opaque team-colour layer exactly covering the status bar and the
-/// navigation bar (`barBackdrop`), which the page scrolls beneath; then the
-/// system bar with the crest and name (`TeamBarTitle`). Nothing in the bar
-/// depends on the scroll offset, so it's the same at rest, scrolled and
-/// pulled past the top. The crest is drawn once, in the bar.
+/// Layered back to front: the team colour and its light
+/// (`TeamHeroBackdrop`), which never scroll; then the scroll view, whose
+/// hero has no background of its own and whose page is opaque; then the
+/// system bar. At rest the bar is clear and holds only its buttons, on
+/// glass tinted for the team colour. As the hero scrolls under it the
+/// hero fades and the bar's own crest and name fade in (`TeamBarTitle`);
+/// once the page itself reaches the bar, the bar is drawn for the page:
+/// plain glass, label ink. The crest is drawn in one place at a time.
 ///
 /// A favorite's tab holds its page in a navigation stack, over which
 /// other teams' pages are pushed (`TeamVisit`, t_8d15e070): each the same
@@ -770,96 +887,82 @@ private struct TeamPage: View {
 }
 
 /// The page is mounted only while it's on screen, so it reports its scroll
-/// offset to `pages` as it moves and opens where it was left through a
-/// `ScrollPosition`.
+/// offset and its hero's height to `pages` as they change and opens where
+/// it was left through a `ScrollPosition`.
 private struct TeamPageBody: View {
     let team: TeamRef
     /// Keeps the team's model and scroll offset while the page is not
     /// mounted.
     let pages: TeamPages
     /// Pushed over a favorite's page for a team that wasn't followed
-    /// (`TeamVisit`): the bar has the follow button and a back button
-    /// where the app's mark sits.
+    /// (`TeamVisit`): the bar has the follow button and a back button.
     let isVisit: Bool
     let showSettings: @MainActor () -> Void
 
     @State private var position = ScrollPosition(edge: .top)
 
-    @State private var chrome = TeamPageChrome()
+    @State private var chrome: TeamPageChrome
 
     @Environment(\.containerSize) private var containerSize
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var colorScheme
 
-    /// The tallest the hero is drawn at regular width (an iPad), where half
-    /// the window ran the team colour half way down the sidebar beside a
-    /// page that only shows it behind the summary and the rounded top
-    /// (B-14). Never below the summary and room to pull beneath it.
-    static let maxRegularHeroHeight: CGFloat = 320
+    private var settings = AdaptiveSettings()
 
-    /// The team colour, or the fallback its badge takes when the feed has
-    /// none, so the bar's ink and crest variant are picked against what is
-    /// drawn.
-    private var heroHex: String { TeamColors.fillHex(for: team) }
-
-    /// The bar's colour scheme over the team colour (H-6): dark, for a white
-    /// status bar and controls, when white reads better on it than black.
-    private var heroBarScheme: ColorScheme {
-        TeamColors.inkHex(on: heroHex) == "FFFFFF" ? .dark : .light
+    init(team: TeamRef, pages: TeamPages, isVisit: Bool, showSettings: @escaping @MainActor () -> Void) {
+        self.team = team
+        self.pages = pages
+        self.isVisit = isVisit
+        self.showSettings = showSettings
+        // Where the page was left, so a reopened page's bar doesn't flash
+        // the hero's colours before its first scroll event.
+        _chrome = State(initialValue: TeamPageChrome(
+            headerHeight: pages.heroHeight(for: team.id),
+            offset: pages.scrollOffset(for: team.id)
+        ))
     }
 
-    /// Tall enough to sit behind the summary and the page's rounded top
-    /// with room to spare for pulling the page down, on any device and at
-    /// any text size; capped at regular width (`maxRegularHeroHeight`).
-    private var heroHeight: CGFloat {
-        let height = max(containerSize.height / 2, chrome.headerHeight + containerSize.height / 4)
-        guard sizeClass == .regular else { return height }
-        let cap = max(Self.maxRegularHeroHeight, chrome.headerHeight + Theme.Radius.page * 4)
-        return min(height, cap)
+    /// Every colour of the hero, derived once: the backdrop, the hero's
+    /// own text (handed down the environment to `TeamHomeLayout`) and the
+    /// bar's chrome all draw from it. The team's colour, or the fallback
+    /// its badge takes when the feed has none.
+    private var palette: Theme.HeroPalette {
+        Theme.HeroPalette(
+            fillHex: TeamColors.fillHex(for: team),
+            scheme: colorScheme,
+            intensity: settings.ambientIntensity
+        )
     }
 
-    /// The bar's ink on the team colour: the title's (`TeamBarTitle`), for
-    /// the bar's controls too, which took the app's accent and read as cyan
-    /// on blue or blue on red.
-    private var barInk: Color {
-        Color(hexString: TeamColors.inkHex(on: heroHex))
-    }
-
-    /// The team colour behind the status bar and the navigation bar, and
-    /// only there: a zero-height view at the top of the safe area whose
-    /// background takes the top safe area, which is exactly the two bars.
-    /// Opaque and above the scroll view, so the page scrolls under it and
-    /// never shows behind the bar's crest and name.
-    private var barBackdrop: some View {
-        Color.clear
-            .frame(height: 0)
-            .background(alignment: .bottom) {
-                Color(hexString: heroHex)
-                    .ignoresSafeArea(edges: .top)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+    /// The bar's own background: none over the hero, which shows through
+    /// it, and none over the page, where the buttons' glass and the soft
+    /// edge do the work; opaque over the page under Reduce Transparency.
+    private func barBackground(collapsed: Bool) -> Visibility {
+        collapsed && settings.reduceTransparency ? .visible : .hidden
     }
 
     var body: some View {
+        let palette: Theme.HeroPalette = palette
+        let collapsed: Bool = chrome.isCollapsed
         ZStack(alignment: .top) {
-            // The team colour. It never scrolls: the cards cover it. It
-            // extends under the navigation bar, the status bar and any
-            // landscape side insets (H-5, B5). Flat, so it meets
-            // `barBackdrop` without a seam.
-            Rectangle()
-                .fill(Color(hexString: heroHex))
-                .frame(height: heroHeight)
-                .backgroundExtensionEffect()
-                .accessibilityHidden(true)
+            // The team colour and its light. It never scrolls: the page
+            // covers it. It runs up under the navigation bar and the
+            // status bar, and out under any side insets (H-5, B5).
+            TeamHeroBackdrop(
+                team: team,
+                palette: palette,
+                chrome: chrome,
+                reduceMotion: settings.reduceMotion,
+                groundDepth: containerSize.height / 2
+            )
 
             // Not ignoring the top safe area: the scroll view starts its
-            // content — the summary, then the cards — below the navigation
-            // bar and scrolls it under `barBackdrop`. Full width:
-            // `TeamHomeLayout` insets its own section cards on the grouped
-            // background (T-4).
+            // content — the hero, then the page — below the navigation
+            // bar and scrolls it under the bar. Full width:
+            // `TeamHomeLayout` insets its own sections (T-4).
             ScrollView(.vertical) {
                 TeamHomeView(team: team, pages: pages)
             }
+            .environment(\.heroPalette, palette)
             .scrollIndicators(.hidden)
             // Pull to refresh every feed, whatever its age (C-1). The
             // content sets what that does; the spinner shows until every
@@ -867,18 +970,18 @@ private struct TeamPageBody: View {
             .refreshable { [chrome] in
                 await chrome.refresh?()
             }
-            // The page scrolls under the tab bar; the soft edge fades it
-            // there, so neither the tabs nor the cards fight for legibility
-            // (T-5, B5).
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
-            // The bar is opaque team colour: nothing to soften there.
-            .scrollEdgeEffectHidden(true, for: .top)
+            // The page scrolls under the tab bar and, once the hero has
+            // gone, under the navigation bar: the soft edge fades it at
+            // both, so neither bar fights the cards for legibility (T-5,
+            // B5).
+            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
             .scrollBounceBehavior(.basedOnSize)
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top
             } action: { _, offset in
                 pages.setScrollOffset(max(offset, 0), for: team.id)
+                chrome.scrolled(to: offset, reduceMotion: settings.reduceMotion)
             }
             .onAppear {
                 // The team's model outlives the page, so its content is
@@ -887,77 +990,129 @@ private struct TeamPageBody: View {
                 if savedOffset > 0 {
                     position.scrollTo(point: CGPoint(x: 0, y: savedOffset))
                 }
+                chrome.update(reduceMotion: settings.reduceMotion)
             }
-
-            // Drawn after the scroll view, so over the page.
-            barBackdrop
         }
         // The grouped page behind the hero, showing past the foot of the
         // page and under the tab bar, the colour of the page.
         .background(Theme.Surface.content)
         .environment(chrome)
+        // The hero measured, or grown with its text: kept for the page's
+        // next visit, and the collapse worked out against it.
+        .onChange(of: chrome.headerHeight) { _, height in
+            pages.setHeroHeight(height, for: team.id)
+            chrome.update(reduceMotion: settings.reduceMotion)
+        }
         .navigationTitle(team.displayName)
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
-            // The crest and name, always: pinned in the bar, at every
-            // scroll offset (H-3).
+            // The crest and name, once the hero's own have scrolled under
+            // the bar; clear until then.
             ToolbarItem(placement: .principal) {
-                TeamBarTitle(team: team, backgroundHex: heroHex)
+                TeamBarTitle(team: team, palette: palette, chrome: chrome)
             }
             // A title, not a button: no glass behind it.
             .sharedBackgroundVisibility(.hidden)
 
-            // The app's mark, small, in the bar's ink: the white silhouette
-            // as a template, so it reads on any team colour. A visit has its
-            // back button there instead.
-            if !isVisit {
-                ToolbarItem(placement: .topBarLeading) {
-                    BrandBarLogo(backgroundHex: heroHex)
-                }
-                // A mark, not a button: no glass behind it.
-                .sharedBackgroundVisibility(.hidden)
-            }
-
             // Beside the gear on a team that wasn't followed when its page
             // opened, or opened from Search; never on a favorite's own page
-            // (t_8d15e070). Drawn in the bar's ink, not on the shared glass.
+            // (t_8d15e070). The bar's one prominent control.
             if isVisit {
                 ToolbarItem(placement: .topBarTrailing) {
-                    FollowTeamButton(team: team, ink: barInk, heroHex: heroHex)
+                    FollowTeamButton(team: team, palette: palette, isCollapsed: collapsed)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
 
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
+                // Its own glass rather than the bar's shared glass, which
+                // tinted the glyph with the team colour beneath it (the
+                // Chiefs' gear read pink): tinted for the team colour over
+                // the hero, plain over the page.
+                ChromeButton(
+                    systemImage: "gearshape",
+                    label: "Settings",
+                    style: collapsed ? .bar : .onTeam(fillHex: palette.fillHex),
+                    identifier: "home.settings"
+                ) {
                     showSettings()
-                } label: {
-                    // Drawn here rather than on the bar's shared glass,
-                    // which tinted the glyph with the team colour beneath
-                    // it (the Chiefs' gear read pink): the glyph in the
-                    // bar's ink on a faint ink-washed circle (F2, H-6).
-                    Image(systemName: "gearshape")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(barInk)
-                        .frame(width: 44, height: 44)
-                        .background(barInk.opacity(0.16), in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(barInk.opacity(0.35), lineWidth: 1)
-                        }
-                        .contentShape(.circle)
                 }
-                .buttonStyle(.plain)
-                .tint(barInk)
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("home.settings")
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        // The system bar in the team colour too, and the scheme that reads
-        // on it whatever is scrolled beneath.
-        .toolbarBackground(Color(hexString: heroHex), for: .navigationBar)
-        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-        .toolbarColorScheme(heroBarScheme, for: .navigationBar)
+        .toolbarBackground(Theme.Surface.contentCard, for: .navigationBar)
+        .toolbarBackgroundVisibility(barBackground(collapsed: collapsed), for: .navigationBar)
+        // Over the hero, the scheme that reads on the team colour, for
+        // the system's back button; over the page, the app's own.
+        .toolbarColorScheme(collapsed ? nil : palette.barScheme, for: .navigationBar)
+    }
+}
+
+/// The team colour behind a team page's hero, and its light
+/// (`HeroBackdrop`): framed from the top of the screen to the hero's foot,
+/// with the team's crest faint at its trailing edge. Pulled down, it
+/// stretches with the page; scrolled, its crest drifts up at half the
+/// page's pace. Neither under Reduce Motion. Beneath it a flat ground in
+/// the colour its foot ends on, so a pull never shows the page's grey
+/// between the hero and the page.
+///
+/// Its own view, so only the backdrop is drawn again as the hero scrolls.
+private struct TeamHeroBackdrop: View {
+    let team: TeamRef
+    let palette: Theme.HeroPalette
+    let chrome: TeamPageChrome
+    let reduceMotion: Bool
+    /// How far below the hero the flat ground runs: further than any pull.
+    let groundDepth: CGFloat
+
+    /// The watermark crest's side.
+    private static var watermarkSize: CGFloat { 280 }
+
+    var body: some View {
+        let offset: CGFloat = chrome.heroOffset
+        let pull: CGFloat = reduceMotion ? 0 : TeamHeroCollapse.pull(offset: offset)
+        // In light mode the page rises over the hero with rounded corners,
+        // which the backdrop runs on beneath; in dark its foot fades into
+        // the page's own colour exactly where the page starts.
+        let overlap: CGFloat = palette.isDark ? 0 : Theme.Radius.page
+        let shift: CGFloat = TeamHeroCollapse.watermarkShift(offset: offset, reduceMotion: reduceMotion)
+        ZStack(alignment: .top) {
+            Color.clear
+                .frame(height: chrome.headerHeight + groundDepth)
+                .frame(maxWidth: .infinity)
+                .background {
+                    (palette.isDark ? palette.pageTop : palette.foot)
+                        .ignoresSafeArea(edges: [.top, .horizontal])
+                }
+
+            // A clear frame carries the height from the bar's foot; the
+            // backdrop behind it takes the top safe area too, which makes
+            // its frame the hero's: the top of the screen to its foot.
+            Color.clear
+                .frame(height: chrome.headerHeight + overlap + pull)
+                .frame(maxWidth: .infinity)
+                .background {
+                    HeroBackdrop(palette: palette) {
+                        watermark(shift: shift)
+                    }
+                    .ignoresSafeArea(edges: [.top, .horizontal])
+                }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// The team's crest, large and faint, flattened towards grey so it
+    /// reads as light on the colour rather than as a second crest.
+    private func watermark(shift: CGFloat) -> some View {
+        Color.clear
+            .overlay(alignment: .trailing) {
+                TeamLogo(team: team, size: Self.watermarkSize, forceVariant: .default)
+                    .opacity(palette.isDark ? 0.07 : 0.1)
+                    .saturation(0.1)
+                    .contrast(0.5)
+                    .offset(x: Self.watermarkSize / 3, y: shift)
+            }
+            .clipped()
     }
 }
 
@@ -966,9 +1121,11 @@ private struct TeamPageBody: View {
 /// team (`FavoritesStore.toggle`, which adds it), so its tab joins the bar
 /// while the page stays on screen.
 ///
-/// Prominent while the team isn't followed: a capsule filled with the bar's
-/// ink, the words in the team colour (F2). Followed, it quietens to
-/// "Following" with a checkmark on a faint ink wash, like the gear beside it.
+/// The bar's one prominent control while the team isn't followed: an
+/// opaque capsule in the hero's ink, the words in the team colour, as a
+/// hero's button is (F2). Followed, it quietens to "Following" with a
+/// checkmark on the bar's glass, like the gear beside it. Over the page,
+/// once the hero has scrolled away, the same two in the page's inks.
 ///
 /// Undo is the same button: a second tap unfollows the team and turns it
 /// back into "Follow". A toggle rather than a timed "Added — Undo" banner,
@@ -977,10 +1134,11 @@ private struct TeamPageBody: View {
 /// and Settings is where teams are unfollowed.
 private struct FollowTeamButton: View {
     let team: TeamRef
-    /// The bar's ink on the team colour (`TeamPageBody.barInk`).
-    let ink: Color
-    /// The team colour behind the bar: the words' colour on the ink fill.
-    let heroHex: String
+    /// The hero's colours (`TeamPageBody.palette`).
+    let palette: Theme.HeroPalette
+    /// Whether the bar is over the page rather than the hero
+    /// (`TeamPageChrome.isCollapsed`).
+    let isCollapsed: Bool
 
     private var store: FavoritesStore { .shared }
 
@@ -994,22 +1152,16 @@ private struct FollowTeamButton: View {
                 systemImage: followed ? "checkmark" : "plus"
             )
             .labelStyle(.titleAndIcon)
-            .font(.subheadline.weight(.semibold))
+            .font(Theme.Typography.headerLink)
             .lineLimit(1)
             .contentTransition(.symbolEffect(.replace))
-            .foregroundStyle(followed ? ink : Color(hexString: heroHex))
-            .padding(.horizontal, Theme.Spacing.m)
-            .frame(minHeight: 44)
-            .background {
-                Capsule().fill(followed ? ink.opacity(0.16) : ink)
-            }
-            .overlay {
-                Capsule().strokeBorder(ink.opacity(followed ? 0.35 : 0), lineWidth: 1)
-            }
+            .padding(.horizontal, Theme.Grid.x2)
+            .frame(minHeight: Theme.Layout.Control.prominent)
             .contentShape(.capsule)
+            .modifier(FollowSurface(followed: followed, palette: palette, isCollapsed: isCollapsed))
         }
         .buttonStyle(.plain)
-        .tint(ink)
+        .motionAnimation(Theme.Motion.stateChange, value: followed)
         // The bar doesn't grow with the text: past this, the large content
         // viewer shows it, as for the system's bar buttons.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -1022,37 +1174,98 @@ private struct FollowTeamButton: View {
     }
 }
 
-/// A team page's bar title: the team's crest — the page's only one — and
-/// its name, in the ink and crest variant for the team colour behind the
-/// bar (`teamInk(onHex:)`, `TeamColors.logoVariant`).
-private struct TeamBarTitle: View {
-    let team: TeamRef
-    let backgroundHex: String
+/// What the follow button is drawn on: followed, the bar's glass (tinted
+/// for the team colour over the hero, plain over the page); not yet, an
+/// opaque capsule, the hero's button over the hero and an inverted one
+/// over the page.
+private struct FollowSurface: ViewModifier {
+    let followed: Bool
+    let palette: Theme.HeroPalette
+    let isCollapsed: Bool
 
-    @ScaledMetric(relativeTo: .headline) private var crestSize: CGFloat = 28
-
-    var body: some View {
-        // Capped: the bar doesn't grow with the text.
-        let size = min(crestSize, 36)
-        HStack(spacing: Theme.Spacing.s) {
-            // A crest that would vanish into the bar is traced in the bar's
-            // ink, at full size and with nothing behind it (B-4, t_fa6748f4).
-            CutoutCrest(team: team, size: size, onHex: backgroundHex)
-
-            Text(team.displayName)
-                .font(.headline)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .teamInk(onHex: backgroundHex)
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if followed {
+            content
+                .chromeGlass(isCollapsed ? .bar : .onTeam(fillHex: palette.fillHex), in: Capsule())
+        } else {
+            content
+                .foregroundStyle(isCollapsed ? Theme.Surface.inverseInk : palette.buttonLabel)
+                .background(isCollapsed ? Color.primary : palette.button, in: Capsule())
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("teamPage.header")
     }
 }
 
-/// A team's crest straight on a colour, as a team page's bar draws it
-/// (`TeamBarTitle`): the crest variant for that colour, nothing behind
+/// A team page's bar title: the team's crest and its name, which take over
+/// from the hero's own as it scrolls under the bar, fading in over the
+/// last quarter of its collapse (`Theme.heroCompactOpacity`); under Reduce
+/// Motion a short cross-fade near its end. Drawn for what is behind the
+/// bar: in the hero's ink and crest variant over the team colour, in label
+/// ink once the page is there.
+private struct TeamBarTitle: View {
+    let team: TeamRef
+    let palette: Theme.HeroPalette
+    /// The page's chrome, which says how far the hero has collapsed.
+    let chrome: TeamPageChrome
+
+    @ScaledMetric(relativeTo: .headline) private var crestSize: CGFloat = 28
+
+    private var settings = AdaptiveSettings()
+
+    init(team: TeamRef, palette: Theme.HeroPalette, chrome: TeamPageChrome) {
+        self.team = team
+        self.palette = palette
+        self.chrome = chrome
+    }
+
+    var body: some View {
+        // Capped: the bar doesn't grow with the text.
+        let size: CGFloat = min(crestSize, 36)
+        let collapsed: Bool = chrome.isCollapsed
+        let opacity: CGFloat = Theme.heroCompactOpacity(
+            progress: chrome.collapseProgress,
+            reduceMotion: settings.reduceMotion
+        )
+        HStack(spacing: Theme.Grid.x1) {
+            crest(size: size, collapsed: collapsed)
+
+            Text(team.displayName)
+                .font(Theme.Typography.headline)
+                .lineLimit(1)
+                .foregroundStyle(collapsed ? Color.primary : palette.ink)
+        }
+        // The bar doesn't grow with the text.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .opacity(Double(opacity))
+        // Scrolling drives the fade itself; under Reduce Motion it is a
+        // switch, which cross-fades.
+        .animation(settings.reduceMotion ? Theme.Motion.reducedFade : nil, value: opacity)
+        .animation(Theme.Motion.reducedFade, value: collapsed)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("teamPage.header")
+        // Until it shows, the hero's own name is the page's header.
+        .accessibilityHidden(!chrome.showsBarTitle)
+    }
+
+    /// Over the team colour, the crest cut out on it: a crest that would
+    /// vanish into the colour is traced in its ink (B-4, t_fa6748f4). Over
+    /// the page, the crest as any row draws it.
+    @ViewBuilder
+    private func crest(size: CGFloat, collapsed: Bool) -> some View {
+        if collapsed {
+            TeamLogo(team: team, size: size)
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            CutoutCrest(team: team, size: size, onHex: palette.fillHex)
+        }
+    }
+}
+
+/// A team's crest straight on a colour, as a team page's hero and bar
+/// draw it (`TeamPageHeader`, `TeamBarTitle`): the crest variant for that
+/// colour, nothing behind
 /// it, and only where it would blend in (`BarCrest.needsOutline`) a
 /// die-cut contour in the colour's ink around its own shape
 /// (`CrestOutline`), like a sticker, rather than a disc behind it. The
@@ -1101,58 +1314,6 @@ private struct CrestOutline: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-/// The myTeams mark in a team page's bar: the mono-white logo drawn as a
-/// template in the bar's ink (`teamInk(onHex:)`), white or black, so it
-/// reads on whatever the team colour is, like the title beside it.
-///
-/// With a brand theme other than `classic`, the theme's own art for the
-/// ink's side — the on-dark logo under white ink, the on-light one under
-/// black — as long as its lanes read on the team colour
-/// (`BarCrest.minimumContrast`); otherwise the whole mark stays in ink.
-private struct BrandBarLogo: View {
-    let backgroundHex: String
-
-    @Environment(\.brandTheme) private var theme
-
-    var body: some View {
-        mark
-            // Fixed: brand presence, not a control that grows with text.
-            .frame(height: BrandLogo.bar)
-            .teamInk(onHex: backgroundHex)
-            // The ink, not the app's accent, should the bar tint its items.
-            .tint(Color(hexString: TeamColors.inkHex(on: backgroundHex)))
-            .accessibilityLabel("myTeams")
-            .accessibilityAddTraits(.isImage)
-            .accessibilityIdentifier("home.brandLogo")
-    }
-
-    @ViewBuilder
-    private var mark: some View {
-        if let art = Self.themedArt(theme, onHex: backgroundHex) {
-            Image(art)
-                .resizable()
-                .scaledToFit()
-        } else {
-            Image("myTeamsLogoMonoWhite")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-        }
-    }
-
-    /// The theme's logo to draw on `backgroundHex`, or `nil` for the ink
-    /// mark: `classic`, or lanes that don't read on the team colour.
-    static func themedArt(_ theme: BrandTheme, onHex backgroundHex: String) -> String? {
-        // White ink: a dark bar, so the art drawn for dark backgrounds.
-        let dark = TeamColors.inkHex(on: backgroundHex) == "FFFFFF"
-        guard let palette = theme.palette,
-              let art = theme.logoImageName(for: dark ? .dark : .light) else { return nil }
-        let lanes = dark ? palette.logoOnDark.lanes : palette.logoOnLight.lanes
-        guard (TeamColors.contrastRatio(lanes, backgroundHex) ?? 1) >= BarCrest.minimumContrast else { return nil }
-        return art
     }
 }
 
@@ -1223,6 +1384,16 @@ enum HomeTabs {
         return accents.contains { TeamColors.hue(hex: $0) == nil }
     }
 
+    /// `selectedTabUsesLabelInk(_:)`, or label ink whatever the theme where
+    /// the bar floats over the pages' heroes (`floatsOverHero`: the top
+    /// bar at regular width). There the selected tab's label sits on glass
+    /// over a team colour, where a theme's accent measured under 3:1 on
+    /// the Chiefs' red; label ink is the bar's own, which follows the
+    /// glass.
+    static func selectedTabUsesLabelInk(_ theme: BrandTheme, floatsOverHero: Bool) -> Bool {
+        floatsOverHero || selectedTabUsesLabelInk(theme)
+    }
+
     /// Whether the tab bar gets an opaque background (A1): under Reduce
     /// Transparency, the system's or the stand-in a UI test asks for at
     /// launch (`Theme.LaunchAccessibility`), as the other primitives honour
@@ -1235,7 +1406,10 @@ enum HomeTabs {
 /// What every tab's page sets on the bar and under it: the theme's tint
 /// back for the page's own controls (the tab view's may be label ink, A4),
 /// and under Reduce Transparency an opaque tab bar (A1), where the glass
-/// let the rows beneath show through.
+/// let the rows beneath show through. The floating bar draws no
+/// background of its own for the system to fill, so the page also ends in
+/// an opaque band exactly as tall as the bar's safe area, and no row is
+/// ever under the bar.
 private struct TabPageChrome: ViewModifier {
     let theme: BrandTheme
 
@@ -1248,6 +1422,19 @@ private struct TabPageChrome: ViewModifier {
             tinted
                 .toolbarBackground(Theme.Surface.contentCard, for: .tabBar)
                 .toolbarBackgroundVisibility(.visible, for: .tabBar)
+                .overlay(alignment: .bottom) {
+                    // A zero-height view at the foot of the safe area,
+                    // whose background takes the bottom safe area: the
+                    // tab bar's and the home indicator's.
+                    Color.clear
+                        .frame(height: 0)
+                        .background(alignment: .top) {
+                            Theme.Surface.content
+                                .ignoresSafeArea(.container, edges: .bottom)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
         } else {
             tinted
         }

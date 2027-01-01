@@ -13,8 +13,8 @@ import SwiftUI
 /// score with the team first ("L 0–4", P6, F5) over the date, and the
 /// player's line as compact chips ("2 G", "5 SH") from the log's headline
 /// columns (`AthleteGameLog.headlineColumns`). A goal, touchdown or home
-/// run is picked out in the team's accent. A log that didn't load says so,
-/// with a Retry (P8).
+/// run is picked out in the team's accent. A log that didn't load says so
+/// in a line, with a Retry (P8). The card around the rows is the sheet's.
 ///
 /// The chips sit in one line beside the game and wrap under it when they
 /// don't fit; at accessibility sizes each game stacks, so nothing
@@ -29,7 +29,7 @@ struct PlayerGameLogView: View {
     /// Fetches the log again after a failed load; `nil` offers no Retry.
     var onRetry: (() -> Void)? = nil
 
-    @ScaledMetric(relativeTo: .headline) private var crestSize: CGFloat = 28
+    @ScaledMetric(relativeTo: .headline) private var crestSize: CGFloat = Theme.Layout.Crest.m
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -53,33 +53,30 @@ struct PlayerGameLogView: View {
         }
     }
 
+    /// A line in place of the games: one row tall, in the metadata grey.
     private func message(_ text: String) -> some View {
         Text(text)
-            .font(.subheadline.bold())
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.s)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .font(Theme.Typography.metadata)
+            .foregroundStyle(Theme.Palette.metadata)
+            .frame(maxWidth: .infinity, minHeight: Theme.Layout.Row.single, alignment: .leading)
     }
 
-    /// The log didn't arrive: not "no games" (P8).
+    /// The log didn't arrive: not "no games" (P8). One line, with a Retry
+    /// beside it, or under it at accessibility sizes.
     private var failedMessage: some View {
-        VStack(spacing: Theme.Spacing.s) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Grid.x1))
+        return layout {
             message("Couldn't load recent games.")
                 .accessibilityIdentifier("playerDetail.gameLogFailed")
 
             if let onRetry {
-                Button {
+                HeaderLink("Retry", showsChevron: false, identifier: "playerDetail.gameLogRetry") {
                     onRetry()
-                } label: {
-                    Label("Retry", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("playerDetail.gameLogRetry")
             }
         }
-        .frame(maxWidth: .infinity)
     }
 
     private func games(_ rows: [GameLogRow], columns: [GameLogColumn]) -> some View {
@@ -89,7 +86,8 @@ struct PlayerGameLogView: View {
                     Divider()
                 }
                 game(row, columns: columns)
-                    .padding(.vertical, Theme.Spacing.m)
+                    .padding(.vertical, Theme.Grid.x1)
+                    .frame(minHeight: Theme.Layout.Row.double)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(Self.accessibilityLabel(row, columns: columns)))
             }
@@ -99,41 +97,40 @@ struct PlayerGameLogView: View {
     @ViewBuilder
     private func game(_ row: GameLogRow, columns: [GameLogColumn]) -> some View {
         if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                HStack(spacing: Theme.Spacing.s) {
+            VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+                HStack(spacing: Theme.Grid.x1) {
                     GameResultChip(result: row.result)
                     Text(row.opponentSummary)
-                        .font(Theme.Typography.cardTitle)
+                        .font(Theme.Typography.headline)
                 }
                 Text(Self.detail(row))
-                    .font(Theme.Typography.footnote.monospacedDigit())
+                    .font(Theme.Typography.metadata.monospacedDigit())
                     .foregroundStyle(Theme.Palette.metadata)
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                VStack(alignment: .leading, spacing: Theme.Grid.half) {
                     chipList(row, columns: columns)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            HStack(alignment: .top, spacing: Theme.Spacing.m) {
+            HStack(alignment: .top, spacing: Theme.Grid.x1) {
                 GameResultChip(result: row.result)
 
                 if let league {
                     TeamLogo(team: Self.opponent(row, league: league), size: crestSize)
                 }
 
-                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                VStack(alignment: .leading, spacing: Theme.Grid.x1) {
                     Text(row.opponentSummary)
-                        .font(Theme.Typography.cardTitle)
+                        .font(Theme.Typography.headline)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
 
                     // One line when the chips fit beside each other, else
                     // one under another.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: Theme.Spacing.xs) {
+                        HStack(spacing: Theme.Grid.half) {
                             chipList(row, columns: columns)
                         }
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        VStack(alignment: .leading, spacing: Theme.Grid.half) {
                             chipList(row, columns: columns)
                         }
                     }
@@ -141,14 +138,14 @@ struct PlayerGameLogView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 // The score team first, over the date (P6).
-                VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
+                VStack(alignment: .trailing, spacing: Theme.Grid.textPair) {
                     if !row.resultSummary.isEmpty {
                         Text(row.resultSummary)
-                            .font(Theme.Typography.body.weight(.semibold).monospacedDigit())
+                            .font(Theme.Typography.rowFigure)
                     }
                     if let date = Self.date(row) {
                         Text(date)
-                            .font(Theme.Typography.caption.monospacedDigit())
+                            .font(Theme.Typography.metadata.monospacedDigit())
                             .foregroundStyle(Theme.Palette.metadata)
                     }
                 }
@@ -257,13 +254,13 @@ struct PlayerGameLogView: View {
     }
 }
 
-/// A game's result as a letter on a tinted square: a win in the outcome
+/// A game's result as a letter on a tinted badge: a win in the outcome
 /// green, a loss in its red (`Theme.Outcome`), a draw or tie in grey. The
 /// letter carries the result; the colour only echoes it (G-4).
 private struct GameResultChip: View {
     let result: String
 
-    @ScaledMetric(relativeTo: .caption) private var side: CGFloat = 26
+    @ScaledMetric(relativeTo: .caption2) private var side: CGFloat = Theme.Layout.Crest.s
 
     private var color: Color {
         switch result {
@@ -275,10 +272,10 @@ private struct GameResultChip: View {
 
     var body: some View {
         Text(result.isEmpty ? "–" : result)
-            .font(.caption.weight(.heavy))
+            .font(Theme.Typography.pill)
             .foregroundStyle(color)
             .frame(minWidth: side, minHeight: side)
-            .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: side * 0.3, style: .continuous))
+            .background(color.opacity(0.15), in: Theme.Radius.badgeShape)
     }
 }
 
@@ -290,18 +287,25 @@ private struct GameStatChip: View {
     let emphasized: Bool
     let accent: Color
 
+    /// A figure in the row role, with fixed-width digits so the chips of
+    /// one game line up with the next's.
+    private static let figure = Theme.Typography.rowEmphasized.monospacedDigit()
+    /// A scoring figure: a step heavier, so the wash isn't all that marks
+    /// it.
+    private static let scoringFigure = Font.subheadline.bold().monospacedDigit()
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Grid.half) {
             Text(value)
-                .font(.subheadline.weight(emphasized ? .heavy : .semibold).monospacedDigit())
+                .font(emphasized ? Self.scoringFigure : Self.figure)
             Text(label)
-                .font(Theme.Typography.caption.weight(.medium))
+                .font(Theme.Typography.label)
                 .foregroundStyle(Theme.Palette.metadata)
         }
         .lineLimit(1)
         .fixedSize()
-        .padding(.horizontal, Theme.Spacing.s)
-        .padding(.vertical, 3)
+        .padding(.horizontal, Theme.Grid.x1)
+        .padding(.vertical, Theme.Grid.half)
         .background(emphasized ? accent.opacity(0.2) : Theme.Surface.insetCard, in: Capsule())
     }
 }

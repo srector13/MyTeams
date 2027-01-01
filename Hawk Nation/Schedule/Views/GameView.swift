@@ -21,31 +21,58 @@ struct LoadingGameView : View {
 /// Where a game's card is drawn, which decides how it names the game.
 enum GameCardStyle: Equatable, Sendable {
     /// In a team's schedule: the page is the team's, so the card names the
-    /// opponent alone ("@ Raiders", "vs Chargers") under its crest.
+    /// opponent alone ("@ Raiders", "vs Chargers") beside its crest.
     case schedule
     /// On Home, among every favorite's games: the card says whose game it
     /// is ("Chiefs at Dolphins"), the followed team's crest first (H3).
     case home
 }
 
-/// A game's card in a schedule carousel, and in Home's This Week.
+/// What a game's card sits on, which a finished game's neutral card is
+/// filled to stand out from.
+enum GameCardSurface: Equatable, Sendable {
+    /// Straight on the page, as a schedule's rail is: the card surface.
+    case page
+    /// Inside a content card: the inset surface.
+    case inset
+
+    /// A finished game's card.
+    var fill: Color {
+        self == .page ? Theme.Surface.contentCard : Theme.Surface.insetCard
+    }
+
+    /// The status pill on a finished game's card: the other surface, so
+    /// it shows on either.
+    var pillFill: Color {
+        self == .page ? Theme.Surface.insetCard : Theme.Surface.contentCard
+    }
+
+    /// `fill` as six hex digits, which a crest's variant is picked against.
+    func hex(scheme: ColorScheme) -> String {
+        switch self {
+        case .page: scheme == .dark ? "1C1C1E" : "FFFFFF"
+        case .inset: scheme == .dark ? "2C2C2E" : "F2F2F7"
+        }
+    }
+}
+
+/// A game's card in a schedule's rail, and in Home's This Week.
 ///
-/// Over the team's colour: the status pill (the start, "Live" with the
-/// period, or "Final"), the crests, the matchup, and one line reserved on
-/// every card for the result ("W 30–27", team first, F5), the live score,
-/// or the channel of a game to come, so a result's band and an upcoming
-/// game's are the same height (T4). The start time is in the pill and
-/// nowhere else. Beneath, on the inset surface, what the game is part of,
-/// its date (in a schedule; Home's strip already says the day) and its
-/// venue; a row the feed left blank is left out rather than drawn empty.
-/// What the card says is worked out by `GameCardContent`, which the tests
-/// drive.
+/// The card carries the game's phase. One still to come, or under way, is
+/// in the team's colour: the opponent's crest and the status pill (the
+/// start, or "Live"), the matchup, and one line reserved on every card for
+/// the channel or the live score. One that is over steps back to a neutral
+/// surface, its result's letter in the outcome's colour before the score
+/// ("W 30–27", team first, F5). Beneath, on every card, two lines: what the
+/// game is part of and its date (in a schedule; Home's list already says
+/// the day), then its venue; a line the feed left blank is held empty, so
+/// every card in a rail is the same height and the rail never has slack
+/// under it. What the card says is worked out by `GameCardContent`, which
+/// the tests drive.
 ///
-/// The card is as tall as its content (F7). In a schedule carousel it takes
-/// a slot at least `baseHeight` tall and sits at the top of it, so the row
-/// doesn't change height as it scrolls. The card scales with Dynamic Type; at accessibility
-/// sizes, where the schedule is a vertical list, it spans the list's width
-/// and its text wraps instead (§5.3).
+/// The card scales with Dynamic Type; at accessibility sizes, where the
+/// schedule is a vertical list, it spans the list's width and its text
+/// wraps instead (§5.3).
 ///
 /// What differs by sport — what a level result is called, how a period is
 /// named, and whether a live score marks the lead — comes from the
@@ -56,16 +83,14 @@ struct GameView : View {
     /// for the matchup, the result and a footer line like "Week 4 · Sun,
     /// Oct 4", with the next card peeking in beside it on an iPhone.
     static let baseWidth: CGFloat = 200
-    /// The height a schedule card's slot in its carousel takes, at the
-    /// default text size: a little over the tallest card (band and two
-    /// footer lines), which sits at its top; a placeholder's height. The
-    /// card itself is as tall as its content.
-    static let baseHeight: CGFloat = 206
+    /// A schedule card's height at the default text size, which its
+    /// placeholder takes while the schedule loads.
+    static let baseHeight: CGFloat = 184
 
     /// The text style the card's size scales with. The card is mostly
-    /// footnote and caption text, which grows faster than body text, so it
-    /// is scaled by footnote's ratio to keep up; scaled by body's, the text
-    /// outgrew the card at XXXL. `ScheduleSection`'s carousel scales alike.
+    /// footnote text, which grows faster than body text, so it is scaled
+    /// by footnote's ratio to keep up; scaled by body's, the text outgrew
+    /// the card at XXXL.
     static let metricsTextStyle: Font.TextStyle = .footnote
 
     var game: Game
@@ -78,29 +103,53 @@ struct GameView : View {
 
     /// A team page's schedule, or Home. On Home the card takes the width
     /// its row gives it.
-    var style: GameCardStyle = .schedule
+    var style: GameCardStyle
+
+    /// What the card sits on: the page, or the inside of a content card.
+    var surface: GameCardSurface
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
 
     @ScaledMetric(relativeTo: GameView.metricsTextStyle) private var cardWidth = GameView.baseWidth
-    @ScaledMetric(relativeTo: GameView.metricsTextStyle) private var cardHeight = GameView.baseHeight
-    @ScaledMetric(relativeTo: .footnote) private var crestSize: CGFloat = 36
-    @ScaledMetric(relativeTo: .caption2) private var liveDotSize: CGFloat = 6
+    @ScaledMetric(relativeTo: .headline) private var scaledCrestSize: CGFloat = Theme.Layout.Crest.l
 
-    /// The card's fill: the team's colour, or the fallback its crest
-    /// badge uses when the feed has none, so the ink is picked against
-    /// what's actually drawn.
-    private var teamColor: Color { Color(hexString: TeamColors.fillHex(for: team)) }
+    private var settings = AdaptiveSettings()
 
-    /// Text and symbols on `teamColor`: white, black or the team's
-    /// alternate colour, whichever reaches 4.5:1 (G-3, F2). Never the
-    /// theme's accent.
-    private var ink: Color { TeamColors.ink(on: team) }
+    // Spelled out: the private settings make the memberwise init private.
+    init(
+        game: Game,
+        team: TeamRef,
+        liveScore: LiveGameScore? = nil,
+        style: GameCardStyle = .schedule,
+        surface: GameCardSurface = .inset
+    ) {
+        self.game = game
+        self.team = team
+        self.liveScore = liveScore
+        self.style = style
+        self.surface = surface
+    }
+
+    /// The team's colour as a card draws it: its own in light mode, and
+    /// in dark brought into the band every team tile shares, so a navy
+    /// card stays visible on black.
+    private var teamColors: Theme.TilePalette {
+        Theme.TilePalette(
+            fillHex: TeamColors.fillHex(for: team),
+            scheme: colorScheme,
+            intensity: settings.ambientIntensity
+        )
+    }
+
+    /// A crest's side: it grows with the matchup beside it, but no
+    /// further than a hero's, so the largest text sizes keep their room.
+    private var crestSize: CGFloat { min(scaledCrestSize, Theme.Layout.Crest.xl) }
 
     private var league: LeagueDescriptor { team.league.descriptor }
 
     /// At accessibility text sizes the card fills a list row and sizes to
-    /// its text rather than keeping the carousel's width.
+    /// its text rather than keeping the rail's width.
     private var fillsRow: Bool { dynamicTypeSize.isAccessibilitySize }
 
     /// The card's own width: a schedule card's, scaled; `nil` where its row
@@ -131,114 +180,172 @@ struct GameView : View {
     }
 
     private func card(_ content: GameCardContent) -> some View {
-        VStack(spacing: 0) {
-            header(content)
-                .background { headerBackground }
-                .clipped()
-
-            if !content.footerLines.isEmpty {
-                footer(content.footerLines)
+        let colors: Theme.TilePalette = teamColors
+        let inColor: Bool = content.phase.isInTeamColor
+        let onHex: String = inColor ? colors.fillHex : surface.hex(scheme: colorScheme)
+        return layout(content, colors: colors, inColor: inColor, onHex: onHex)
+            .foregroundStyle(inColor ? colors.ink : Color.primary)
+            .padding(Theme.Layout.cardPadding)
+            .frame(width: fixedWidth, alignment: .topLeading)
+            .frame(maxWidth: fixedWidth == nil ? CGFloat.infinity : nil, alignment: .topLeading)
+            .background {
+                cardBackground(colors: colors, inColor: inColor)
             }
-        }
-        .frame(width: fixedWidth, alignment: .top)
-        .frame(maxWidth: fixedWidth == nil ? CGFloat.infinity : nil)
-        .background(Theme.Surface.insetCard)
-        // Nested in the section's card (X-4).
-        .clipShape(Theme.Radius.innerShape)
-        // In a schedule carousel, a row as tall as the tallest card with
-        // each card at its own height at the top of it, so the row keeps
-        // its height as cards are realised while it scrolls (T4).
-        .frame(minHeight: style == .schedule && !fillsRow ? cardHeight : nil, alignment: .top)
-    }
-
-    // MARK: Header
-
-    /// The status pill, crests, matchup and the reserved result line, in
-    /// the team's ink.
-    private func header(_ content: GameCardContent) -> some View {
-        VStack(spacing: Theme.Spacing.s - 2) {
-            HStack(spacing: 0) {
-                StatusPill(content: content, dotSize: liveDotSize)
-                Spacer(minLength: 0)
+            .clipShape(Theme.Radius.innerShape)
+            .overlay {
+                // As a team tile's: the rim that keeps a dark fill's edge
+                // on a dark page.
+                if inColor && colorScheme == .dark {
+                    Theme.Radius.innerShape
+                        .strokeBorder(colors.ink.opacity(0.2), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
             }
-
-            crests(content)
-                .accessibilityHidden(true)
-
-            // One line in a carousel, so every band is the same height;
-            // trimmed a little for a long name rather than cut off.
-            Text(content.matchup)
-                .font(style == .home ? Font.headline : Font.subheadline.weight(.semibold))
-                .multilineTextAlignment(.center)
-                .lineLimit(fillsRow ? nil : 1)
-                .minimumScaleFactor(0.65)
-                .allowsTightening(true)
-
-            resultSlot(content)
-        }
-        .foregroundStyle(ink)
-        .frame(maxWidth: .infinity)
-        .padding(Theme.Spacing.m)
     }
 
-    /// The team's colour, with its crest faint in the corner.
-    private var headerBackground: some View {
-        ZStack {
-            Rectangle()
-                .foregroundStyle(teamColor)
-
-            TeamLogo(team: team, size: 200, forceVariant: .default)
-                .opacity(0.1)
-                .saturation(0.1)
-                .contrast(0.5)
-                .offset(x: 50, y: 40)
-        }
-    }
-
-    /// The opponent's crest on a schedule card; on Home the followed
-    /// team's first, "vs" or "at", then the opponent's. Both cut out on the
-    /// team colour as the hero's are, the opponent's through the same
-    /// lookup the hero uses (`HomeOpponentCrest`, H8), so a card never
-    /// shows a grey shield where the hero has the real crest.
+    /// The team's colour deepening to its foot with its crest faint in the
+    /// corner, or the neutral surface of a game that is over.
     @ViewBuilder
-    private func crests(_ content: GameCardContent) -> some View {
-        let onHex = TeamColors.fillHex(for: team)
+    private func cardBackground(colors: Theme.TilePalette, inColor: Bool) -> some View {
+        if inColor {
+            ZStack {
+                LinearGradient(colors: [colors.fill, colors.foot], startPoint: .top, endPoint: .bottom)
+
+                // Not under Reduce Transparency or Increase Contrast,
+                // where the fill is flat.
+                if settings.ambientIntensity >= 1 {
+                    TeamLogo(team: team, size: 200, forceVariant: .default)
+                        .opacity(0.1)
+                        .saturation(0.1)
+                        .contrast(0.5)
+                        .offset(x: 56, y: 40)
+                        .accessibilityHidden(true)
+                }
+            }
+        } else {
+            surface.fill
+        }
+    }
+
+    // MARK: Layout
+
+    @ViewBuilder
+    private func layout(_ content: GameCardContent, colors: Theme.TilePalette, inColor: Bool, onHex: String) -> some View {
         switch style {
         case .schedule:
-            HomeOpponentCrest(game: game, league: team.league, size: crestSize, onHex: onHex)
+            VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+                HStack(alignment: .top, spacing: Theme.Grid.x1) {
+                    HomeOpponentCrest(game: game, league: team.league, size: crestSize, onHex: onHex)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                    pill(content, colors: colors, inColor: inColor)
+                }
+                titles(content, centred: false)
+                footer(footerLines(content), ink: inColor ? colors.ink : Theme.Palette.metadata)
+            }
         case .home:
-            HStack(spacing: Theme.Spacing.s + 2) {
-                CutoutCrest(team: team, size: crestSize, onHex: onHex)
-                Text(content.connector)
-                    .font(.caption.weight(.semibold))
-                    .opacity(0.9)
-                HomeOpponentCrest(game: game, league: team.league, size: crestSize, onHex: onHex)
+            VStack(alignment: .center, spacing: Theme.Grid.x1) {
+                HStack(spacing: 0) {
+                    pill(content, colors: colors, inColor: inColor)
+                    Spacer(minLength: 0)
+                }
+                homeCrests(content, onHex: onHex)
+                    .accessibilityHidden(true)
+                titles(content, centred: true)
+                footer(footerLines(content), ink: inColor ? colors.ink : Theme.Palette.metadata)
             }
         }
+    }
+
+    /// On Home the followed team's crest first, "vs" or "at", then the
+    /// opponent's, each cut out on the card's colour as the hero's are,
+    /// the opponent's through the same lookup the hero uses
+    /// (`HomeOpponentCrest`, H8).
+    private func homeCrests(_ content: GameCardContent, onHex: String) -> some View {
+        HStack(spacing: Theme.Grid.x1) {
+            CutoutCrest(team: team, size: crestSize, onHex: onHex)
+            Text(content.connector)
+                .font(Theme.Typography.label)
+            HomeOpponentCrest(game: game, league: team.league, size: crestSize, onHex: onHex)
+        }
+    }
+
+    /// The status pill: on the team's colour a darker shade of it, on a
+    /// neutral card the other neutral surface. In a schedule's rail the
+    /// pill shares its row with the crest, so a game under way says
+    /// "Live" alone and its period goes beneath (`footerLines`).
+    private func pill(_ content: GameCardContent, colors: Theme.TilePalette, inColor: Bool) -> some View {
+        let tintHex: String = Theme.Ambient.chipTint(fill: colors.fillHex)
+        var text: String = content.status
+        if style == .home, content.phase == .live, let stage = content.liveStage {
+            text = "\(content.status) · \(stage)"
+        }
+        return StatusPill(
+            text: text,
+            isLive: content.phase == .live,
+            fill: inColor ? Color(hexString: tintHex) : surface.pillFill,
+            ink: inColor ? Color(hexString: TeamColors.inkHex(on: tintHex)) : Color.primary
+        )
+    }
+
+    /// The matchup, and the line every card keeps under it.
+    private func titles(_ content: GameCardContent, centred: Bool) -> some View {
+        VStack(alignment: centred ? .center : .leading, spacing: Theme.Grid.textPair) {
+            // One line in a rail, so every card is the same height.
+            Text(content.matchup)
+                .font(style == .home ? Theme.Typography.rowEmphasized : Theme.Typography.headline)
+                .multilineTextAlignment(centred ? .center : .leading)
+                .lineLimit(fillsRow ? nil : 1)
+                .allowsTightening(true)
+
+            resultSlot(content, centred: centred)
+        }
+        .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
     }
 
     /// The line every card keeps under the matchup (T4): the result, the
     /// live score, or the channel of a game to come; held empty at the same
     /// height where there's nothing to put in it.
-    private func resultSlot(_ content: GameCardContent) -> some View {
-        ZStack {
+    private func resultSlot(_ content: GameCardContent, centred: Bool) -> some View {
+        ZStack(alignment: centred ? .center : .leading) {
             // Holds the line's height on every card.
-            scoreText(" ")
+            Text(verbatim: " ")
+                .font(Theme.Typography.rowFigureLeading)
                 .hidden()
                 .accessibilityHidden(true)
 
             if content.phase == .live, let liveScore {
                 liveScoreLine(liveScore)
+            } else if content.phase == .final {
+                resultText(content)
+                    .font(Theme.Typography.rowFigureLeading)
+                    .lineLimit(1)
             } else if let line = content.slotLine {
-                if content.phase == .final {
-                    scoreText(line)
-                } else {
-                    Text(line)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
+                Text(line)
+                    .font(Theme.Typography.metadata)
+                    .lineLimit(1)
             }
+        }
+    }
+
+    /// A finished game's result, team first (F5): its letter in the
+    /// outcome's colour, then the score in the card's own ink. The letter
+    /// carries the result; the colour only echoes it (G-4). The outcome's
+    /// word alone where the feed gave no score.
+    private func resultText(_ content: GameCardContent) -> Text {
+        guard let outcome = content.outcome, let letter = content.outcomeLetter, let score = content.finalScore else {
+            return Text(content.resultLine ?? "")
+        }
+        let tinted: Text = Text(letter)
+            .foregroundStyle(Self.outcomeColor(outcome))
+        return Text("\(tinted) \(score)")
+    }
+
+    private static func outcomeColor(_ outcome: GameCardContent.Outcome) -> Color {
+        switch outcome {
+        case .win: Theme.Outcome.win
+        case .loss: Theme.Outcome.loss
+        case .draw: Theme.Palette.metadata
         }
     }
 
@@ -246,8 +353,10 @@ struct GameView : View {
     /// scores (G-5). Under `LiveCardStyle.scoreFirst`, a triangle beside it
     /// says whether the followed team leads or trails.
     private func liveScoreLine(_ liveScore: LiveGameScore) -> some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            scoreText(ScoreLine.score(team: "\(liveScore.score)", opponent: "\(liveScore.opponentScore)"))
+        HStack(spacing: Theme.Grid.half) {
+            Text(ScoreLine.score(team: "\(liveScore.score)", opponent: "\(liveScore.opponentScore)"))
+                .font(Theme.Typography.rowFigureLeading)
+                .lineLimit(1)
                 .scoreTransition(value: Double(liveScore.score + liveScore.opponentScore))
 
             if marksLead, liveScore.score != liveScore.opponentScore {
@@ -261,78 +370,66 @@ struct GameView : View {
     /// which reads on any team colour where green or red may not.
     private func leadMarker(leading: Bool) -> some View {
         Image(systemName: leading ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
-            .font(.caption2.bold())
+            .font(Theme.Typography.pill)
             .symbolRenderingMode(.hierarchical)
             .accessibilityLabel(leading ? "Leading" : "Trailing")
     }
 
-    /// A score on one line, trimmed a little for the odd wide one and never
-    /// below 0.8 (D-4).
-    private func scoreText(_ score: String) -> some View {
-        Text(score)
-            .font(.headline.weight(.heavy).monospacedDigit())
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-    }
-
     // MARK: Footer
 
+    /// The card's two lines of detail. A game under way in a schedule's
+    /// rail leads with its period, which the pill has no room for.
+    private func footerLines(_ content: GameCardContent) -> [String] {
+        guard style == .schedule, content.phase == .live, let stage = content.liveStage else {
+            return content.footerLines
+        }
+        return [stage] + content.footerLines
+    }
+
     /// What the game is part of and its date on one line, its venue on the
-    /// next, in the metadata grey on the inset surface (F1).
-    private func footer(_ lines: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+    /// next. In a rail both lines are kept, empty or not, so the cards are
+    /// one height; in a list each wraps and a missing one is left out.
+    private func footer(_ lines: [String], ink: Color) -> some View {
+        let shown: [String] = fillsRow
+            ? lines
+            : [lines.first ?? " ", lines.count > 1 ? lines[1] : " "]
+        return VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .lineLimit(fillsRow ? nil : 1)
-                    .minimumScaleFactor(0.8)
             }
         }
-        .font(Theme.Typography.caption)
-        .foregroundStyle(Theme.Palette.metadata)
+        .font(Theme.Typography.metadata)
+        .foregroundStyle(ink)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.m)
-        .padding(.vertical, Theme.Spacing.s)
     }
 }
 
 /// The card's status: the start ("Today 7:00 PM", "In 12 min"), "Live"
-/// beside a dot and the period, "Final", or the cancellation. Primary text
-/// on the inset surface, so it reads the same over every team's colour.
+/// beside a dot, "Final", or the cancellation. Drawn in the `ink` that
+/// reads on its `fill`, whatever the card's own colour.
 private struct StatusPill: View {
-    let content: GameCardContent
-    let dotSize: CGFloat
-
-    /// "Live · 2nd Quarter · 14:14" while it's under way: the period rides
-    /// in the pill, so the result line below holds the score.
-    private var text: String {
-        if content.phase == .live, let stage = content.liveStage {
-            return "\(content.status) · \(stage)"
-        }
-        return content.status
-    }
+    let text: String
+    let isLive: Bool
+    let fill: Color
+    let ink: Color
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            if content.phase == .live {
-                // The word says it too: never colour alone (G-4).
-                Circle()
-                    .fill(.red)
-                    .frame(width: dotSize, height: dotSize)
-                    .accessibilityHidden(true)
+        HStack(spacing: Theme.Grid.half) {
+            if isLive {
+                // In the pill's ink: a red dot would vanish on a red
+                // team's pill. The word says it too: never colour alone
+                // (G-4).
+                LiveDot(color: ink)
             }
             Text(text)
-                .font(.caption2.weight(.semibold))
-                .monospacedDigit()
+                .font(Theme.Typography.pill)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
         }
-        // The label colour itself, not `.primary`: that resolves to the
-        // header's inherited ink (white on a dark team colour), unreadable
-        // on the near-white inset surface in light mode.
-        .foregroundStyle(Color.primary)
-        .padding(.horizontal, Theme.Spacing.s)
-        .padding(.vertical, Theme.Spacing.xs)
-        .background(Theme.Surface.insetCard, in: Theme.Radius.chip)
+        .foregroundStyle(ink)
+        .padding(.horizontal, Theme.Grid.x1)
+        .padding(.vertical, Theme.Grid.half)
+        .background(fill, in: Theme.Radius.badgeShape)
     }
 }
 
@@ -346,6 +443,13 @@ private struct StatusPill: View {
 struct GameCardContent: Equatable {
     enum Phase: Equatable {
         case upcoming, live, final, cancelled, postponed
+
+        /// Whether a card in this phase is drawn in the team's colour: a
+        /// game to come or under way. One that is over, or off, steps back
+        /// to a neutral surface.
+        var isInTeamColor: Bool {
+            self == .upcoming || self == .live
+        }
     }
 
     enum Outcome: Equatable {
@@ -393,6 +497,9 @@ struct GameCardContent: Equatable {
     /// The final score, the team's first (F5): "24–10" for a win, "10–24"
     /// for a loss.
     var finalScore: String?
+    /// The result's letter: "W", "L", or the first of the league's
+    /// `drawLabel` ("T", "D"); `nil` before a result.
+    var outcomeLetter: String?
     /// The result's letter and the score, team first: "W 24–10", "L 0–4",
     /// "T 20–20". Just the outcome's word where the feed gave no score.
     var resultLine: String?
@@ -444,22 +551,23 @@ struct GameCardContent: Equatable {
         }
         let finalScore = Self.finalScore(of: game, outcome: outcome)
         self.finalScore = finalScore
+        let outcomeLetter: String? = outcome.map { outcome -> String in
+            switch outcome {
+            case .win: return "W"
+            case .loss: return "L"
+            case .draw: return String(descriptor.drawLabel.prefix(1)).uppercased()
+            }
+        }
+        self.outcomeLetter = outcomeLetter
         let resultLine: String? = outcome.map { outcome -> String in
             let word: String
-            let letter: String
             switch outcome {
-            case .win:
-                word = "Win"
-                letter = "W"
-            case .loss:
-                word = "Loss"
-                letter = "L"
-            case .draw:
-                word = descriptor.drawLabel
-                letter = String(descriptor.drawLabel.prefix(1)).uppercased()
+            case .win: word = "Win"
+            case .loss: word = "Loss"
+            case .draw: word = descriptor.drawLabel
             }
             guard finalScore != nil else { return word }
-            return ScoreLine.result(letter, team: game.score, opponent: game.opponentScore)
+            return ScoreLine.result(outcomeLetter ?? "", team: game.score, opponent: game.opponentScore)
         }
         self.resultLine = resultLine
         liveStage = phase == .live ? Self.liveStage(of: game, league: descriptor) : nil
@@ -678,12 +786,143 @@ struct GameCardContent: Equatable {
     }
 
     /// Dates in `calendar`'s zone and locale.
-    private static func formatStyle(_ calendar: Calendar) -> Date.FormatStyle {
+    fileprivate static func formatStyle(_ calendar: Calendar) -> Date.FormatStyle {
         var style = Date.FormatStyle()
         style.calendar = calendar
         style.timeZone = calendar.timeZone
         style.locale = calendar.locale ?? .autoupdatingCurrent
         return style
+    }
+}
+
+// MARK: - Agenda
+
+/// A game as one row of a team's full schedule, the dated list
+/// (`AgendaRow`): the day, the two sides away over home with their scores,
+/// and the game's status. Worked out from the schedule feed's fields alone,
+/// as `GameCardContent` is, so the tests can check it.
+struct ScheduleAgendaContent: Equatable, Sendable {
+    /// Over the day's number: the month, "Oct", since a season runs over
+    /// several; "Today" on the day.
+    var dayLabel: String
+    /// The day of the month, "18"; a dash where the feed gave no date.
+    var dayNumber: String
+    var isToday: Bool
+    /// The two sides, away first. Once there are scores the side ahead, or
+    /// the winner, is the one picked out (both, level); before then the
+    /// followed team is.
+    var away: MatchupLine
+    var home: MatchupLine
+    /// The start time, "Final", "Live", or that the game is off.
+    var status: String
+    /// Beneath it: the weekday and channel of a game to come ("Mon ·
+    /// NBC"), a live game's period, what a finished game was part of
+    /// ("Week 6"); `nil` with nothing to say.
+    var statusDetail: String?
+    /// The followed team's result, once there is one.
+    var outcome: Record.Outcome?
+    var isLive: Bool
+    /// Whether the followed team is the home side: the second line.
+    var teamIsHome: Bool
+
+    init(
+        game: Game,
+        teamName: String,
+        league: LeagueID,
+        liveScore: LiveGameScore? = nil,
+        now: Date = Date(),
+        calendar: Calendar = .autoupdatingCurrent
+    ) {
+        let phase = GameCardContent.phase(of: game, now: now, liveScore: liveScore)
+        let style = GameCardContent.formatStyle(calendar)
+        let hasDate = !game.date.isEmpty
+        let start = game.dateAsDate
+        let today = hasDate && calendar.isDate(start, inSameDayAs: now)
+
+        isToday = today
+        if !hasDate {
+            dayLabel = "TBD"
+            dayNumber = "–"
+        } else {
+            dayLabel = today ? "Today" : start.formatted(style.month(.abbreviated))
+            dayNumber = start.formatted(style.day())
+        }
+
+        // The sides' scores, the followed team's first, once there are any.
+        var scores: (team: String, opponent: String)? = nil
+        var teamAhead = false
+        var opponentAhead = false
+        var outcome: Record.Outcome? = nil
+        switch phase {
+        case .final:
+            if !game.score.isEmpty, !game.opponentScore.isEmpty {
+                scores = (game.score, game.opponentScore)
+            }
+            switch GameCardContent.outcome(of: game) {
+            case .win:
+                outcome = .win
+                teamAhead = true
+            case .loss:
+                outcome = .loss
+                opponentAhead = true
+            case .draw:
+                outcome = .draw
+            case nil:
+                break
+            }
+        case .live:
+            if let liveScore {
+                scores = ("\(liveScore.score)", "\(liveScore.opponentScore)")
+                teamAhead = liveScore.score > liveScore.opponentScore
+                opponentAhead = liveScore.score < liveScore.opponentScore
+            }
+        case .upcoming, .cancelled, .postponed:
+            break
+        }
+        self.outcome = outcome
+        isLive = phase == .live
+
+        let level = !teamAhead && !opponentAhead
+        let name = teamName.trimmingCharacters(in: .whitespaces)
+        let teamLine = MatchupLine(
+            name: name,
+            score: scores?.team,
+            // Before a game the followed team is the one picked out.
+            isEmphasized: scores == nil || teamAhead || level
+        )
+        let opponentLine = MatchupLine(
+            name: game.opponent.isEmpty ? "TBD" : game.opponent,
+            score: scores?.opponent,
+            isEmphasized: scores != nil && (opponentAhead || level)
+        )
+        teamIsHome = game.gameHome
+        away = game.gameHome ? opponentLine : teamLine
+        home = game.gameHome ? teamLine : opponentLine
+
+        switch phase {
+        case .upcoming:
+            status = hasDate ? GameCardContent.timeLabel(of: start, calendar: calendar) : "TBD"
+            var parts: [String] = []
+            if hasDate, !today {
+                parts.append(start.formatted(style.weekday(.abbreviated)))
+            }
+            if let broadcast = GameCardContent.broadcast(of: game) {
+                parts.append(broadcast)
+            }
+            statusDetail = parts.isEmpty ? nil : parts.joined(separator: " · ")
+        case .live:
+            status = "Live"
+            statusDetail = GameCardContent.liveStage(of: game, league: league.descriptor)
+        case .final:
+            status = "Final"
+            statusDetail = GameCardContent.competitionLabel(of: game, league: league)
+        case .cancelled:
+            status = "Cancelled"
+            statusDetail = nil
+        case .postponed:
+            status = "Postponed"
+            statusDetail = nil
+        }
     }
 }
 

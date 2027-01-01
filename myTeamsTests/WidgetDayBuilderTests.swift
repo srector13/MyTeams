@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import myTeams
@@ -237,5 +238,107 @@ struct WidgetDayBuilderTests {
         let finished = snapshot("c1", team: chiefs, state: .final)
         let stale = snapshot("c2", team: chiefs, updated: Self.now.addingTimeInterval(-2 * 3600))
         #expect(WidgetDayBuilder.liveGameURL(favoriteIDs: [chiefs.id], snapshots: [finished, stale], now: Self.now) == nil)
+    }
+}
+
+/// The Team Schedule tiles' light (`WidgetTeamLight`): how far the team
+/// colour deepens towards the tile's foot, when it stays flat, and how
+/// faint the tile's note may be on it.
+@Suite("Widget team light")
+struct WidgetTeamLightTests {
+    /// The Chiefs, the Jayhawks, the Royals and Sporting; a yellow, a gold,
+    /// a grey, white, black and a green.
+    static let fills = [
+        "E31837", "0051BA", "004687", "002A5C",
+        "FFC72C", "FDB927", "7F7F7F", "FFFFFF", "000000", "00B140",
+    ]
+
+    /// The largest difference in any one channel between two hex colours:
+    /// the derived colours are checked to within a rounding step or two.
+    private func channelDistance(_ first: String, _ second: String) -> Int {
+        func channels(_ hex: String) -> [Int] {
+            let value = Int(hex, radix: 16) ?? 0
+            return [(value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF]
+        }
+        return zip(channels(first), channels(second)).map { abs($0 - $1) }.max() ?? 255
+    }
+
+    @Test("The tile deepens seven tenths of the way to a hero's foot", arguments: [
+        ("E31837", "CF0726", "BC0728"), ("0051BA", "0040A7", "003A95"),
+        ("004687", "003676", "003068"), ("002A5C", "001B4C", "00153F"),
+    ])
+    func foot(fill: String, light: String, dark: String) {
+        #expect(channelDistance(WidgetTeamLight.footHex(fill: fill, ink: "FFFFFF", scheme: .light), light) <= 3)
+        #expect(channelDistance(WidgetTeamLight.footHex(fill: fill, ink: "FFFFFF", scheme: .dark), dark) <= 3)
+    }
+
+    @Test("The foot is the hero's, part of the way", arguments: WidgetTeamLightTests.fills)
+    func footIsPartWay(fill: String) {
+        for scheme in [ColorScheme.light, .dark] {
+            let hero = Theme.Ambient.heroFoot(fill: fill, scheme: scheme)
+            let foot = WidgetTeamLight.footHex(fill: fill, ink: TeamColors.inkHex(on: fill), scheme: scheme)
+            #expect(foot == TeamColors.mixHex(fill, toward: hero, by: WidgetTeamLight.strength))
+        }
+    }
+
+    @Test("The tile's ink reads on its foot", arguments: WidgetTeamLightTests.fills)
+    func inkReadsOnFoot(fill: String) throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let ink = TeamColors.inkHex(on: fill)
+            let foot = WidgetTeamLight.footHex(fill: fill, ink: ink, scheme: scheme)
+            let ratio = try #require(TeamColors.contrastRatio(ink, foot))
+            #expect(ratio >= TeamColors.minimumInkContrast, "\(ink) on \(foot), the foot of \(fill)")
+        }
+    }
+
+    @Test("An alternate-colour ink the deeper foot would hide keeps the tile flat")
+    func footKeepsAlternateInk() throws {
+        // A navy alternate reads on both golds. On the first it still reads
+        // on the deeper foot; on the second it would not, though black
+        // would, so only the ink in use can decide.
+        let navy = "002A5C"
+        for fill in ["C9A227", "BF9B30"] {
+            let onFill = try #require(TeamColors.contrastRatio(navy, fill))
+            #expect(onFill >= TeamColors.minimumInkContrast)
+        }
+        let deepened = WidgetTeamLight.footHex(fill: "C9A227", ink: navy, scheme: .light)
+        #expect(deepened != "C9A227")
+        #expect(deepened == WidgetTeamLight.footHex(fill: "C9A227", ink: "000000", scheme: .light))
+        #expect(WidgetTeamLight.footHex(fill: "BF9B30", ink: navy, scheme: .light) == "BF9B30")
+        #expect(WidgetTeamLight.footHex(fill: "BF9B30", ink: "000000", scheme: .light) != "BF9B30")
+    }
+
+    @Test("Reduce Transparency and Increase Contrast keep the tile flat", arguments: WidgetTeamLightTests.fills)
+    func flat(fill: String) {
+        let ink = TeamColors.inkHex(on: fill)
+        for scheme in [ColorScheme.light, .dark] {
+            #expect(WidgetTeamLight.footHex(fill: fill, ink: ink, scheme: scheme, intensity: 0) == fill)
+            #expect(WidgetTeamLight.footHex(fill: fill, ink: ink, scheme: scheme, intensity: 0.5) == fill)
+        }
+    }
+
+    @Test("The note is as faint as its ink allows: full strength on the Chiefs' red")
+    func noteOpacity() {
+        let chiefsFoot = WidgetTeamLight.footHex(fill: "E31837", ink: "FFFFFF", scheme: .light)
+        #expect(WidgetTeamLight.noteOpacity(fill: "E31837", foot: chiefsFoot, ink: "FFFFFF") == 1)
+        for fill in ["0051BA", "004687", "002A5C"] {
+            let foot = WidgetTeamLight.footHex(fill: fill, ink: "FFFFFF", scheme: .light)
+            #expect(WidgetTeamLight.noteOpacity(fill: fill, foot: foot, ink: "FFFFFF") == 0.85)
+        }
+    }
+
+    @Test("The note reads at its opacity on the fill and the foot", arguments: WidgetTeamLightTests.fills)
+    func noteReads(fill: String) throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let ink = TeamColors.inkHex(on: fill)
+            let foot = WidgetTeamLight.footHex(fill: fill, ink: ink, scheme: scheme)
+            let opacity = WidgetTeamLight.noteOpacity(fill: fill, foot: foot, ink: ink)
+            #expect(opacity >= WidgetTeamLight.tintedNoteOpacity)
+            for surface in [fill, foot] {
+                let drawn = TeamColors.compositeHex(ink, over: surface, opacity: opacity)
+                let ratio = try #require(TeamColors.contrastRatio(drawn, surface))
+                #expect(ratio >= TeamColors.minimumInkContrast, "\(ink) at \(opacity) on \(surface)")
+            }
+        }
     }
 }

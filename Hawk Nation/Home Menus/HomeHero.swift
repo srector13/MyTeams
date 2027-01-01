@@ -8,231 +8,501 @@
 
 import SwiftUI
 
-/// The colours Home's hero, and the bar over it, are drawn in: the
-/// featured game's team colour, as a team page's hero is, or a neutral
-/// brand band with no game to feature.
-struct HomeHeroStyle {
-    /// The flat colour behind the status bar, the navigation bar and the
-    /// top of the hero, so the three meet without a seam.
-    let fill: Color
-    /// `fill` as six hex digits, for the crests cut out on it
-    /// (`CutoutCrest`): the team's, or for the neutral band its near-black
-    /// base, which its ink and a crest's contrast are judged against.
-    let fillHex: String
-    /// The colour the hero deepens to at its foot: `fill` again for a
-    /// team; a darker brand tint for the neutral band.
-    let footFill: Color
-    /// Text and symbols on `fill`: the team's ink (G-3), or white.
-    let ink: Color
-    /// The bar's controls, in white or black for `fill` (H-6), as a team
-    /// page's gear is.
-    let barInk: Color
-    /// The bar's scheme, so its title and status bar read on `fill`.
-    let barScheme: ColorScheme
+// The top of Home: a full-bleed hero that pages across the reader's
+// favorites, one page each (`HomeHeroEntry`) — the game under way, the next
+// one, one just played, or, with none of those, the team's record — over
+// the selected team's light (`HomeHeroBackdrop`), with a rail of chips
+// across its foot to pick a team by. As the page scrolls the hero gives
+// way to the bar, which keeps its one fact (`HomeHeroBarTitle`).
 
-    /// The near-black every brand theme's dark icon sits on, which the
-    /// neutral band mixes the theme's accent into.
-    static let neutralBaseHex = "0E1016"
-
-    /// How much of the accent the neutral band takes at its top and its
-    /// foot. Never more than half: white ink reads at 4.5:1 or better on
-    /// any accent mixed that far into the near-black base.
-    static let neutralAccentShare = 0.45
-    static let neutralFootAccentShare = 0.2
-
-    init(featured: HomeFeaturedGame?, accent: Color) {
-        if let team = featured?.team {
-            let hex = TeamColors.fillHex(for: team)
-            let barHex = TeamColors.inkHex(on: hex)
-            fill = Color(hexString: hex)
-            fillHex = hex
-            footFill = fill
-            ink = TeamColors.ink(on: team)
-            barInk = Color(hexString: barHex)
-            barScheme = barHex == "FFFFFF" ? .dark : .light
-        } else {
-            let base = Color(hexString: Self.neutralBaseHex)
-            fill = base.mix(with: accent, by: Self.neutralAccentShare)
-            fillHex = Self.neutralBaseHex
-            footFill = base.mix(with: accent, by: Self.neutralFootAccentShare)
-            ink = .white
-            barInk = .white
-            barScheme = .dark
-        }
-    }
-}
-
-/// The top of Home, over the hero colour, under the bar's title and date
-/// (`HomeHeroStyle`): the game that matters most right now
-/// (`HomeFeed.featured`) — the one under way, the next one, or one just
-/// played. Its kicker, the matchup away side first with each crest cut
-/// out on the hero's colour (`CutoutCrest`), the countdown, live score or
-/// final score between them, the start and channel beneath, and the way
-/// into the game's sheet.
-///
-/// Plain scrolling content, as a team page's summary (`TeamPageHeader`)
-/// is: it scrolls under the bar with the page, never over it.
-struct HomeHero: View {
-    let featured: HomeFeaturedGame?
-    let style: HomeHeroStyle
-    /// The favorites, whose crests the hero shows with no game to feature.
-    let teams: [TeamRef]
-    /// Whether the seasons are still loading, so a missing game is not yet
-    /// "no games".
-    let isLoading: Bool
-    /// Home's clock (`HomeViewModel.now`), which a UI test may pin.
-    let now: Date
-    /// Where the game sheet zooms from (X-13).
-    let zoomNamespace: Namespace.ID
-    /// Opens the featured game's sheet, under `sourceID(for:)`.
-    let openGame: @MainActor (HomeFeaturedGame) -> Void
-
-    @ScaledMetric(relativeTo: .title3) private var crestSize: CGFloat = 56
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .caption2) private var liveDotSize: CGFloat = 6
-
-    /// How far Home's clock is from the device's: nothing, unless a UI test
-    /// pinned Home's well away from it (`HomeViewModel.launchNowKey`), when
-    /// the countdown runs from Home's moment rather than the device's. Home's
-    /// own clock trails the device's by up to a minute, which isn't skew.
-    private var clockSkew: TimeInterval {
-        let skew = now.timeIntervalSinceNow
-        return abs(skew) > 120 ? skew : 0
-    }
-
+/// Names and sizes the hero's pieces share.
+enum HomeHero {
     /// The zoom source a featured game's sheet opens from.
     static func sourceID(for featured: HomeFeaturedGame) -> String {
         "hero|\(featured.id)"
     }
 
+    /// The widest a page's matchup runs at regular width, so the crests
+    /// stay within reach of the figure between them.
+    static let regularMaxWidth: CGFloat = Theme.readableWidth
+
+    /// The top of a page to its crests' row.
+    static let topPadding: CGFloat = Theme.Grid.x1
+
+    /// A chip's height at the default text size, which the rail keeps at
+    /// accessibility sizes.
+    static let chipHeight: CGFloat = 80
+
+    /// How far Home's clock is from the device's: nothing, unless a UI test
+    /// pinned Home's well away from it (`HomeViewModel.launchNowKey`), when
+    /// a countdown runs from Home's moment rather than the device's. Home's
+    /// own clock trails the device's by up to a minute, which isn't skew.
+    static func clockSkew(now: Date) -> TimeInterval {
+        let skew = now.timeIntervalSinceNow
+        return abs(skew) > 120 ? skew : 0
+    }
+}
+
+/// One page of the hero as it is drawn: the favorite's entry, the colours
+/// of its page, and its opponent where the app knows the team.
+struct HomeHeroSlide: Identifiable, Equatable {
+    let entry: HomeHeroEntry
+    let palette: Theme.HeroPalette
+    /// The opponent in the page's game, for its abbreviation in the bar.
+    let opponent: TeamRef?
+
+    var id: TeamRef.ID { entry.id }
+
+    /// The side of the page the opponent's crest, and so its light, is on:
+    /// away leads, home trails.
+    var glowEdge: HorizontalEdge {
+        (entry.featured?.favoriteIsHome ?? false) ? .leading : .trailing
+    }
+}
+
+/// How far Home has scrolled, as the pieces that follow it read it: the
+/// hero's light, its fading content and the bar. Kept apart from the
+/// page's own state so a scroll redraws those few views and not the page.
+@MainActor
+@Observable
+final class HomeScrollState {
+    /// How far the hero has collapsed: 0 at rest, 1 once the page under it
+    /// reaches the bar (`Theme.heroCollapseProgress`), in hundredths.
+    private(set) var progress: CGFloat = 0
+    /// How far the page is pulled down past its top, in points.
+    private(set) var pull: CGFloat = 0
+    /// Whether the bar has taken over from the hero: its compact title is
+    /// showing, on the system's bar rather than the team's colour.
+    private(set) var isCompact = false
+
+    /// Takes the scroll view's offset from its resting place. Each value is
+    /// written only when it changes, so a view reading one is not redrawn
+    /// for another.
+    func update(offset: CGFloat, heroHeight: CGFloat, barHeight: CGFloat, reduceMotion: Bool) {
+        let raw = Theme.heroCollapseProgress(offset: offset, heroHeight: heroHeight, barHeight: barHeight)
+        let stepped = (raw * 100).rounded() / 100
+        if stepped != progress {
+            progress = stepped
+        }
+        let pulled = max(0, -offset).rounded()
+        if pulled != pull {
+            pull = pulled
+        }
+        let compact = Theme.heroCompactOpacity(progress: stepped, reduceMotion: reduceMotion) > 0
+        if compact != isCompact {
+            isCompact = compact
+        }
+    }
+}
+
+// MARK: - Backdrop
+
+/// The selected team's light, fixed behind the page from the top of the
+/// screen to the hero's foot: the page scrolls over it. Pulling the page
+/// down stretches it; under Reduce Motion it keeps its shape and its foot's
+/// colour runs on instead. A change of team cross-fades.
+struct HomeHeroBackdrop: View {
+    let slide: HomeHeroSlide
+    /// Where the opponent's light is centred, in the backdrop's frame.
+    let glowAnchor: UnitPoint?
+    /// From the top of the screen to where the light ends.
+    let height: CGFloat
+    let scroll: HomeScrollState
+    let reduceMotion: Bool
+    /// Whether the light moves: the selected team's game is under way, and
+    /// nothing asks for stillness (`Theme.ambientMoves`).
+    let breathes: Bool
+
+    /// What a change of marks a different light, to fade between.
+    private var lightID: String {
+        let palette = slide.palette
+        return [
+            palette.fillHex,
+            palette.footHex,
+            palette.opponentGlowHex ?? "",
+            palette.isDark ? "dark" : "light",
+            slide.glowEdge == .leading ? "leading" : "trailing",
+        ].joined(separator: "|")
+    }
+
     var body: some View {
-        VStack(spacing: Theme.Spacing.m) {
-            if let featured {
-                featuredContent(featured)
-            } else if isLoading {
-                loadingContent
-            } else {
-                quietContent
+        let palette = slide.palette
+        let pull = scroll.pull
+        VStack(spacing: 0) {
+            ZStack {
+                HeroBackdrop(palette: palette, glowEdge: slide.glowEdge, glowAnchor: glowAnchor)
+                    .id(lightID)
+                    .transition(.opacity)
+                // A shadow only helps light ink.
+                if breathes && !palette.isFlat && palette.inkHex == "FFFFFF" {
+                    HomeHeroBreath()
+                }
+            }
+            .frame(height: height + (reduceMotion ? 0 : pull))
+            .animation(reduceMotion ? Theme.Motion.reducedFade : .easeInOut(duration: 0.3), value: lightID)
+
+            if reduceMotion && pull > 0 {
+                (palette.isDark ? palette.pageTop : palette.foot)
+                    .frame(height: pull)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .ignoresSafeArea(edges: [.top, .horizontal])
+        .accessibilityHidden(true)
+    }
+}
+
+/// A live game's light breathing: a band of shadow low on the hero that
+/// deepens and lifts, slowly. It only ever darkens, so white ink reads as
+/// well or better over it, and it fades out before the hero's foot, where
+/// in dark mode the hero meets the page. Decoration: the kicker says
+/// "Live".
+private struct HomeHeroBreath: View {
+    @State private var isDeep = false
+
+    /// One breath in, or out, in seconds.
+    private static let period: Double = 4
+
+    private static let stops: [Gradient.Stop] = [
+        Gradient.Stop(color: Color.black.opacity(0), location: 0.4),
+        Gradient.Stop(color: Color.black.opacity(0.16), location: 0.78),
+        Gradient.Stop(color: Color.black.opacity(0), location: 1),
+    ]
+
+    var body: some View {
+        LinearGradient(stops: Self.stops, startPoint: .top, endPoint: .bottom)
+            .opacity(isDeep ? 1 : 0.25)
+            .animation(.easeInOut(duration: Self.period).repeatForever(autoreverses: true), value: isDeep)
+            .onAppear {
+                isDeep = true
+            }
+            .allowsHitTesting(false)
+    }
+}
+
+/// The hero's content as it scrolls away: fading as the hero collapses, so
+/// nothing of it is left under the bar by the time the page arrives.
+struct HomeHeroFade<Content: View>: View {
+    let scroll: HomeScrollState
+    let content: Content
+
+    init(scroll: HomeScrollState, @ViewBuilder content: () -> Content) {
+        self.scroll = scroll
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .opacity(Double(1 - scroll.progress))
+    }
+}
+
+// MARK: - Pager
+
+/// The hero's pages, swiped sideways a team at a time, and the rail of
+/// chips under them: one per favorite, the selected one lit, each showing
+/// its team's page when tapped. With one favorite there is nothing to
+/// switch between and no rail.
+struct HomeHeroPager: View {
+    let slides: [HomeHeroSlide]
+    /// The team whose page is showing.
+    let selected: HomeHeroSlide
+    /// The page the reader swiped or tapped to; `nil` until they have,
+    /// when the first page shows.
+    @Binding var page: TeamRef.ID?
+    /// Home's clock (`HomeViewModel.now`), which a UI test may pin.
+    let now: Date
+    /// The page's height at accessibility text sizes, where the hero keeps
+    /// to its share of the screen; `nil` lets each page take its own.
+    let pageHeight: CGFloat?
+    /// Whether each page carries its own kicker, rather than the bar.
+    let showsEyebrow: Bool
+    /// Where a game's sheet zooms from.
+    let zoomNamespace: Namespace.ID
+    let select: @MainActor (TeamRef.ID) -> Void
+    let openGame: @MainActor (HomeFeaturedGame) -> Void
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var margin: CGFloat { Theme.Layout.screenMargin(sizeClass) }
+
+    var body: some View {
+        VStack(spacing: Theme.Grid.x3) {
+            pages
+            if slides.count > 1 {
+                chips
             }
         }
-        .foregroundStyle(style.ink)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Theme.Spacing.xl)
-        .padding(.top, Theme.Spacing.s)
-        .padding(.bottom, Theme.Spacing.xl)
+        .padding(.top, HomeHero.topPadding)
+        .padding(.bottom, Theme.Grid.x3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.hero")
     }
 
-    // MARK: Featured
-
-    private func featuredContent(_ featured: HomeFeaturedGame) -> some View {
-        VStack(spacing: Theme.Spacing.m) {
-            kicker(featured)
-
-            matchup(featured)
-
-            if let meta = metaLine(featured) {
-                Text(meta)
-                    .font(Theme.Typography.footnote.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .opacity(0.9)
+    private var pages: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(slides) { slide in
+                        HomeHeroPage(
+                            slide: slide,
+                            now: now,
+                            fixedHeight: pageHeight,
+                            showsEyebrow: showsEyebrow,
+                            zoomNamespace: zoomNamespace,
+                            openGame: openGame
+                        )
+                        .frame(maxWidth: sizeClass == .regular ? HomeHero.regularMaxWidth : CGFloat.infinity)
+                        .padding(.horizontal, margin)
+                        .containerRelativeFrame(.horizontal)
+                        .id(slide.id)
+                    }
+                }
+                .scrollTargetLayout()
             }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $page, anchor: .leading)
+            .scrollIndicators(.hidden)
+            .scrollDisabled(slides.count < 2)
+            // The pages reorder as games start and end. The reader's team
+            // stays on screen; one they no longer follow hands back to the
+            // first.
+            .onChange(of: slides.map(\.id)) { _, ids in
+                guard let current = page else { return }
+                if ids.contains(current) {
+                    proxy.scrollTo(current, anchor: .leading)
+                } else {
+                    page = nil
+                }
+            }
+        }
+    }
 
-            Button {
-                openGame(featured)
-            } label: {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Text("Game Details")
-                    Image(systemName: "chevron.right")
-                        .imageScale(.small)
+    /// The chips, in the selected team's glass. At accessibility sizes they
+    /// stay their size, as a bar's items do, and show large on a long
+    /// press.
+    private var chips: some View {
+        let cap: DynamicTypeSize = dynamicTypeSize.isAccessibilitySize ? .large : .accessibility5
+        return HeroChipRail(count: slides.count, margin: margin) {
+            ForEach(slides) { slide in
+                chip(slide)
+            }
+        }
+        .heroPalette(selected.palette)
+        .dynamicTypeSize(...cap)
+    }
+
+    private func chip(_ slide: HomeHeroSlide) -> some View {
+        let text = HomeFeed.chipText(for: slide.entry, now: now)
+        let isSelected = slide.id == selected.id
+        let team = slide.entry.team
+        let surfaceHex = isSelected ? selected.palette.chipSelectedHex : selected.palette.chipTintHex
+        let hint: String = isSelected ? "" : "Shows this team's game."
+        return HeroChip(
+            title: text.title,
+            subtitle: text.subtitle,
+            isSelected: isSelected,
+            accessibilityLabel: text.spoken,
+            identifier: "home.chip.\(slide.id)",
+            action: { select(slide.id) }
+        ) { size in
+            CutoutCrest(team: team, size: size, onHex: surfaceHex)
+        }
+        .accessibilityHint(hint)
+        .accessibilityShowsLargeContentViewer {
+            Text(text.spoken)
+        }
+    }
+}
+
+// MARK: - Page
+
+/// One favorite's page of the hero. With a game: the two crests, away side
+/// first, around the countdown, the live score or the final score; the
+/// start, channel and venue beneath; and the one button, into the game's
+/// sheet. With none: the team's crest over its record, its place, and what
+/// its season is waiting for.
+///
+/// At regular width the crests are larger and the start sits beside the
+/// button. At accessibility text sizes the figure goes above the two
+/// teams, the start is left to This Week's row, and the text grows only as
+/// far as fits the height the hero is given.
+struct HomeHeroPage: View {
+    let slide: HomeHeroSlide
+    let now: Date
+    /// The page's height at accessibility text sizes; `nil` elsewhere.
+    let fixedHeight: CGFloat?
+    let showsEyebrow: Bool
+    let zoomNamespace: Namespace.ID
+    let openGame: @MainActor (HomeFeaturedGame) -> Void
+
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    @ScaledMetric(relativeTo: .title3) private var compactCrest: CGFloat = Theme.Layout.Crest.xl
+    @ScaledMetric(relativeTo: .title3) private var regularCrest: CGFloat = Theme.Layout.Crest.xxl
+    /// The narrowest a side's column runs beside the figure.
+    @ScaledMetric(relativeTo: .headline) private var sideMinWidth: CGFloat = 88
+
+    private var entry: HomeHeroEntry { slide.entry }
+    private var palette: Theme.HeroPalette { slide.palette }
+    private var isRegular: Bool { sizeClass == .regular }
+    private var stacks: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    /// Crests stop growing at accessibility sizes, where the text needs
+    /// the room.
+    private var crestSize: CGFloat {
+        if stacks { return Theme.Layout.Crest.l }
+        return isRegular ? regularCrest : compactCrest
+    }
+
+    private var figureSize: CGFloat {
+        isRegular ? Theme.Typography.regularDisplaySize : Theme.Typography.displaySize
+    }
+
+    private var spokenLabel: String {
+        HomeFeed.heroSpokenLabel(for: entry, now: now)
+    }
+
+    var body: some View {
+        Group {
+            if let fixedHeight, stacks {
+                fitted(height: fixedHeight) {
+                    content
+                }
+            } else {
+                content
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .heroPalette(palette)
+    }
+
+    /// `content` at the largest of a few text sizes that fits `height`:
+    /// the hero keeps to its share of the screen, and the text is as large
+    /// as that allows.
+    private func fitted<Page: View>(height: CGFloat, @ViewBuilder _ page: () -> Page) -> some View {
+        let page = page()
+        return ViewThatFits(in: .vertical) {
+            page.dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            page.dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            page.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            page.dynamicTypeSize(...DynamicTypeSize.large)
+        }
+        .frame(height: height)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let featured = entry.featured {
+            if stacks {
+                stackedGame(featured)
+            } else if isRegular {
+                regularGame(featured)
+            } else {
+                compactGame(featured)
+            }
+        } else {
+            idle
+        }
+    }
+
+    // MARK: Game
+
+    private func compactGame(_ featured: HomeFeaturedGame) -> some View {
+        VStack(spacing: Theme.Grid.x2) {
+            VStack(spacing: Theme.Grid.x3) {
+                matchup(featured)
+                if let meta = HomeFeed.heroMeta(for: featured, now: now) {
+                    metaLine(meta)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenLabel)
+
+            button(featured)
+        }
+    }
+
+    private func regularGame(_ featured: HomeFeaturedGame) -> some View {
+        VStack(spacing: Theme.Grid.x2) {
+            matchup(featured)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spokenLabel)
+
+            HStack(spacing: Theme.Grid.x2) {
+                if let meta = HomeFeed.heroMeta(for: featured, now: now) {
+                    // Said with the matchup above.
+                    metaLine(meta)
                         .accessibilityHidden(true)
                 }
-                .font(.subheadline.weight(.semibold))
+                button(featured)
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-            // In the hero's ink, not the app's accent, which can vanish
-            // into a team colour (H-6).
-            .tint(style.ink)
-            .zoomSource(id: Self.sourceID(for: featured), in: zoomNamespace)
-            .accessibilityHint("Opens the game.")
-            .accessibilityIdentifier("home.hero.details")
         }
     }
 
-    /// "Next up", "Live" beside its pill, or "Final", with what the game is
-    /// part of where the league alone doesn't say ("Week 7", "FA Cup").
-    @ViewBuilder
-    private func kicker(_ featured: HomeFeaturedGame) -> some View {
-        let competition = GameCardContent.competitionLabel(of: featured.game, league: featured.team.league)
-        HStack(spacing: Theme.Spacing.s) {
-            switch featured.phase {
-            case .live:
-                LivePill(dotSize: liveDotSize)
-            case .upcoming:
-                Text("Next up")
-                    .textCase(.uppercase)
-            case .final:
-                Text("Final")
-                    .textCase(.uppercase)
-            }
-            if let competition {
-                Text(competition)
-                    .opacity(0.85)
-            }
-        }
-        .font(.caption.weight(.heavy))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Away on the left, home on the right, as every matchup in the app
-    /// reads; between them the countdown, or the score and its stage.
-    private func matchup(_ featured: HomeFeaturedGame) -> some View {
+    private func stackedGame(_ featured: HomeFeaturedGame) -> some View {
         let favoriteIsHome = featured.favoriteIsHome
-        // At accessibility sizes the countdown or score takes the full
-        // width above the two sides, so none of the three is squeezed into
-        // a third of it.
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: Theme.Spacing.m))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Spacing.s))
-        return layout {
-            if dynamicTypeSize.isAccessibilitySize {
+        return VStack(spacing: Theme.Grid.x1) {
+            VStack(spacing: Theme.Grid.x1) {
+                if showsEyebrow {
+                    eyebrow
+                }
                 centre(featured)
-                HStack(alignment: .top, spacing: Theme.Spacing.s) {
+                HStack(alignment: .top, spacing: Theme.Grid.x2) {
                     side(featured, isFavorite: !favoriteIsHome)
                     side(featured, isFavorite: favoriteIsHome)
                 }
-            } else {
-                side(featured, isFavorite: !favoriteIsHome)
-                centre(featured)
-                    .layoutPriority(1)
-                side(featured, isFavorite: favoriteIsHome)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenLabel)
+
+            button(featured)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spokenMatchup(featured))
     }
 
-    /// One side: its crest straight on the hero's colour, traced in its
-    /// ink only where it would blend in (`CutoutCrest`), over its short
-    /// name.
+    private var eyebrow: some View {
+        HeroEyebrow(HomeFeed.heroEyebrow(for: entry), isLive: entry.kind == .live)
+    }
+
+    /// Away on the left, home on the right, as every matchup in the app
+    /// reads; between them the countdown or the score.
+    private func matchup(_ featured: HomeFeaturedGame) -> some View {
+        let favoriteIsHome = featured.favoriteIsHome
+        return HStack(alignment: .top, spacing: Theme.Grid.x1) {
+            side(featured, isFavorite: !favoriteIsHome)
+            centre(featured)
+                .layoutPriority(1)
+            side(featured, isFavorite: favoriteIsHome)
+        }
+    }
+
+    /// One side: its crest straight on the hero's colour, traced in the
+    /// hero's ink only where it would blend in, over its short name. The
+    /// opponent's sits on its own light where the page has one.
     private func side(_ featured: HomeFeaturedGame, isFavorite: Bool) -> some View {
-        VStack(spacing: Theme.Spacing.xs) {
+        let name = isFavorite ? entry.team.shortName : opponentName(featured.game)
+        return VStack(spacing: Theme.Grid.x1) {
             if isFavorite {
-                CutoutCrest(team: featured.team, size: crestSize, onHex: style.fillHex)
+                CutoutCrest(team: entry.team, size: crestSize, onHex: palette.fillHex)
             } else {
-                HomeOpponentCrest(game: featured.game, league: featured.team.league, size: crestSize, onHex: style.fillHex)
+                HomeOpponentCrest(
+                    game: featured.game,
+                    league: entry.team.league,
+                    size: crestSize,
+                    onHex: palette.opponentGlowHex ?? palette.fillHex
+                )
             }
-            Text(isFavorite ? featured.team.shortName : opponentName(featured.game))
-                .font(.subheadline.weight(isFavorite ? .bold : .semibold))
+            Text(name)
+                .font(Theme.Typography.headline)
+                .foregroundStyle(isFavorite ? palette.ink : palette.secondaryInk)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity)
+        .frame(minWidth: stacks ? nil : sideMinWidth, maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -241,203 +511,282 @@ struct HomeHero: View {
         case .upcoming:
             // Ticks with the device every minute, from Home's moment.
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                HomeCountdown(start: featured.game.dateAsDate, now: context.date.addingTimeInterval(clockSkew))
+                HomeHeroCountdown(
+                    start: featured.game.dateAsDate,
+                    now: context.date.addingTimeInterval(HomeHero.clockSkew(now: now)),
+                    size: figureSize
+                )
             }
         case .live:
-            VStack(spacing: Theme.Spacing.xs) {
-                if let live = featured.live {
-                    Text("\(live.state.awayScore) – \(live.state.homeScore)")
-                        .font(.largeTitle.weight(.black).monospacedDigit())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .scoreTransition(value: Double(live.state.awayScore + live.state.homeScore))
-                    Text(live.state.stage)
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                }
+            if let live = featured.live {
+                HeroScore(away: "\(live.state.awayScore)", home: "\(live.state.homeScore)", size: figureSize)
+                    .scoreTransition(value: Double(live.state.awayScore + live.state.homeScore))
+            } else {
+                HeroFigure("Live", size: figureSize)
             }
         case .final:
-            VStack(spacing: Theme.Spacing.xs) {
-                if let score = finalScore(featured) {
-                    Text(score)
-                        .font(.largeTitle.weight(.black).monospacedDigit())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                if let outcome = GameCardContent(game: featured.game, league: featured.team.league, now: now).outcomeLabel {
-                    Text(outcome)
-                        .font(.caption.weight(.heavy))
-                        .textCase(.uppercase)
-                }
+            if let score = finalScore(featured) {
+                HeroScore(away: score.away, home: score.home, leader: score.winner, size: figureSize)
+            } else {
+                HeroFigure("Final", size: figureSize)
             }
         }
     }
 
-    /// "Sun, Oct 18 · 8:25 PM · CBS" for a game to come; the channel and
-    /// venue while it's live; the date and venue once it's over.
-    private func metaLine(_ featured: HomeFeaturedGame) -> String? {
-        let game = featured.game
-        var parts: [String] = []
-        switch featured.phase {
-        case .upcoming:
-            if !game.date.isEmpty {
-                parts.append(GameCardContent.fullStart(of: game.dateAsDate, now: now))
-            }
-            if let broadcast = GameCardContent.broadcast(of: game) {
-                parts.append(broadcast)
-            }
-        case .live:
-            if let broadcast = GameCardContent.broadcast(of: game) {
-                parts.append(broadcast)
-            }
-            if let venue = GameCardContent.venue(of: game) {
-                parts.append(venue)
-            }
-        case .final:
-            if !game.date.isEmpty {
-                parts.append(GameCardContent.fullDate(of: game.dateAsDate, now: now))
-            }
-            if let venue = GameCardContent.venue(of: game) {
-                parts.append(venue)
-            }
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    private func metaLine(_ meta: String) -> some View {
+        Text(meta)
+            .font(Theme.Typography.metadata)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .heroSecondaryInk()
     }
 
-    /// The final score away first, as the matchup reads: "17 – 24".
-    private func finalScore(_ featured: HomeFeaturedGame) -> String? {
+    /// The hero's one button, into the game's sheet.
+    private func button(_ featured: HomeFeaturedGame) -> some View {
+        HeroCTA(featured.phase == .final ? "Game Recap" : "Game Details", identifier: "home.hero.details") {
+            openGame(featured)
+        }
+        .zoomSource(id: HomeHero.sourceID(for: featured), in: zoomNamespace)
+        .accessibilityHint("Opens the game.")
+    }
+
+    /// The final score away first, as the matchup reads, and the side that
+    /// won; `nil` where the feed published no score.
+    private func finalScore(_ featured: HomeFeaturedGame) -> (away: String, home: String, winner: MatchupSide?)? {
         let game = featured.game
         guard !game.score.isEmpty, !game.opponentScore.isEmpty else { return nil }
+        let favoriteSide: MatchupSide = featured.favoriteIsHome ? .home : .away
+        let opponentSide: MatchupSide = featured.favoriteIsHome ? .away : .home
+        let winner: MatchupSide?
+        switch GameCardContent.outcome(of: game) {
+        case .win: winner = favoriteSide
+        case .loss: winner = opponentSide
+        case .draw, nil: winner = nil
+        }
         return featured.favoriteIsHome
-            ? "\(game.opponentScore) – \(game.score)"
-            : "\(game.score) – \(game.opponentScore)"
+            ? (away: game.opponentScore, home: game.score, winner: winner)
+            : (away: game.score, home: game.opponentScore, winner: winner)
     }
 
     private func opponentName(_ game: Game) -> String {
         game.opponent.isEmpty ? "TBD" : game.opponent
     }
 
-    /// "Chiefs at Dolphins, Sun, Sep 27 · 12:00 PM, CBS"; "Rams 14,
-    /// Broncos 21, 4th Quarter · 0:48" while it's live; "Final, Colts 10,
-    /// Chiefs 24" once it's over.
-    private func spokenMatchup(_ featured: HomeFeaturedGame) -> String {
-        let favorite = featured.team.shortName
-        let opponent = opponentName(featured.game)
-        let away = featured.favoriteIsHome ? opponent : favorite
-        let home = featured.favoriteIsHome ? favorite : opponent
-        switch featured.phase {
-        case .live:
-            return featured.live?.accessibilityLabel ?? "\(away) at \(home), Live"
-        case .upcoming:
-            return (["\(away) at \(home)"] + [metaLine(featured)].compactMap { $0 }).joined(separator: ", ")
-        case .final:
-            let game = featured.game
-            let awayScore = featured.favoriteIsHome ? game.opponentScore : game.score
-            let homeScore = featured.favoriteIsHome ? game.score : game.opponentScore
-            return "Final, \(away) \(awayScore), \(home) \(homeScore)"
-        }
-    }
+    // MARK: No game
 
-    // MARK: Quiet and loading
-
-    /// No game under way, to come, or just played: the favorites' crests
-    /// and a line saying so.
-    private var quietContent: some View {
-        VStack(spacing: Theme.Spacing.s) {
-            // Side by side: crests with nothing behind them don't stack.
-            HStack(spacing: Theme.Spacing.s) {
-                ForEach(Array(teams.prefix(5))) { team in
-                    CutoutCrest(team: team, size: crestSize * 0.75, onHex: style.fillHex)
-                }
+    /// A favorite with no game to lead with: its crest, its record (or its
+    /// poll rank before it has one), its name and place, and where its
+    /// games will appear. A placeholder of itself while its season loads.
+    @ViewBuilder
+    private var idle: some View {
+        let summary = entry.summary
+        let isLoading = summary.status == .loading
+        let standing = summary.header.record ?? PollRanks.badge(rank: summary.pollRank)
+        let figure: String? = isLoading ? "0-0" : standing
+        let headline = [entry.team.shortName, summary.header.standing]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+        let page = VStack(spacing: Theme.Grid.x1) {
+            if showsEyebrow {
+                eyebrow
             }
-            .accessibilityHidden(true)
-
-            Text("No games coming up")
-                .font(.headline)
-            Text("Your teams' next game, live scores and results lead Home when there are some.")
-                .font(Theme.Typography.footnote)
+            CutoutCrest(team: entry.team, size: crestSize, onHex: palette.fillHex)
+            if let figure {
+                HeroFigure(figure, size: figureSize)
+            }
+            Text(headline)
+                .font(Theme.Typography.headline)
                 .multilineTextAlignment(.center)
-                .opacity(0.9)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// The featured layout as a placeholder while the seasons load (D-7).
-    private var loadingContent: some View {
-        VStack(spacing: Theme.Spacing.m) {
-            Text("Next up")
-                .font(.caption.weight(.heavy))
-            HStack(spacing: Theme.Spacing.s) {
-                Circle()
-                    .frame(width: crestSize, height: crestSize)
-                    .frame(maxWidth: .infinity)
-                Text("0d 00h")
-                    .font(Theme.Typography.statFigure)
-                Circle()
-                    .frame(width: crestSize, height: crestSize)
-                    .frame(maxWidth: .infinity)
+            if let sentence = HomeFeed.idleSentence(for: summary) {
+                Text(sentence)
+                    .font(Theme.Typography.metadata)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .heroSecondaryInk()
+                    .frame(maxWidth: 280)
             }
-            Text("Sun, Oct 18 · 8:25 PM · TV")
-                .font(Theme.Typography.footnote)
         }
-        .loadingPlaceholder()
+        if isLoading {
+            page
+                .loadingPlaceholder()
+        } else {
+            page
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spokenLabel)
+        }
     }
 }
 
-/// The time to a game's start as figures over their units — "1 DAY 4 HRS
-/// 12 MIN", the days left off within a day — or "Starting" once it's
-/// reached. One element to VoiceOver: "Starts in 1 day, 4 hours, 12
-/// minutes".
-private struct HomeCountdown: View {
+/// The time to a game's start as figures over their units — "2 HRS 5 MIN",
+/// "1 DAY 4 HRS" — or "Now" once it's reached (`HomeFeed.countdown`).
+private struct HomeHeroCountdown: View {
     let start: Date
     let now: Date
-
-    private struct Unit: Hashable {
-        let value: Int
-        let short: String
-        let spoken: String
-    }
-
-    private var units: [Unit] {
-        let remaining = max(0, Int(start.timeIntervalSince(now)))
-        let days = remaining / 86_400
-        let hours = (remaining % 86_400) / 3_600
-        let minutes = (remaining % 3_600) / 60
-        let minute = Unit(value: minutes, short: "min", spoken: minutes == 1 ? "minute" : "minutes")
-        let hour = Unit(value: hours, short: hours == 1 ? "hr" : "hrs", spoken: hours == 1 ? "hour" : "hours")
-        guard days > 0 else { return [hour, minute] }
-        let day = Unit(value: days, short: days == 1 ? "day" : "days", spoken: days == 1 ? "day" : "days")
-        return [day, hour, minute]
-    }
+    let size: CGFloat
 
     var body: some View {
-        if start <= now {
-            Text("Starting")
-                .font(.title3.weight(.heavy))
-                .lineLimit(1)
+        let units = HomeFeed.countdown(to: start, from: now)
+        if units.isEmpty {
+            HeroFigure("Now", size: size)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Grid.x3) {
                 ForEach(units, id: \.self) { unit in
-                    VStack(spacing: 0) {
-                        Text("\(unit.value)")
-                            .font(Theme.Typography.statFigure)
-                            .lineLimit(1)
-                        Text(unit.short)
-                            .font(.caption2.weight(.semibold))
-                            .textCase(.uppercase)
-                            .opacity(0.85)
-                            .lineLimit(1)
-                    }
+                    HeroFigure("\(unit.value)", unit: unit.short, size: size)
                 }
             }
-            .minimumScaleFactor(0.7)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Starts in " + units.map { "\($0.value) \($0.spoken)" }.joined(separator: ", "))
         }
     }
 }
+
+// MARK: - Bar
+
+/// What Home's bar holds in place of a title. At rest, the selected page's
+/// kicker in the hero's ink ("Next up · NFL Week 7"), which fades as the
+/// page starts to scroll. Once the hero has collapsed, its one fact as a
+/// mini matchup — "KC 2h 5m SEA" between the two crests, the score while
+/// it's live or over, the team's name with no game — which opens the game.
+///
+/// VoiceOver hears "Home", a header, at rest: the hero says its own
+/// kicker. Collapsed, it hears the matchup.
+struct HomeHeroBarTitle: View {
+    let slide: HomeHeroSlide
+    let scroll: HomeScrollState
+    let now: Date
+    /// Whether the kicker is drawn here; at accessibility sizes it is in
+    /// the page instead.
+    let showsEyebrow: Bool
+    let reduceMotion: Bool
+    let openGame: @MainActor (HomeFeaturedGame) -> Void
+
+    @ScaledMetric(relativeTo: .subheadline) private var crestSize: CGFloat = Theme.Layout.Crest.s
+
+    private var entry: HomeHeroEntry { slide.entry }
+
+    var body: some View {
+        let progress = scroll.progress
+        let compact = Theme.heroCompactOpacity(progress: progress, reduceMotion: reduceMotion)
+        // The kicker is gone by the time the crests reach the bar.
+        let resting = max(0, 1 - progress * 4)
+        ZStack {
+            restingTitle
+                .opacity(showsEyebrow ? Double(resting) : 0)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Home")
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHidden(scroll.isCompact)
+
+            compactTitle
+                .opacity(Double(compact))
+                .allowsHitTesting(scroll.isCompact)
+                .accessibilityHidden(!scroll.isCompact)
+        }
+        .animation(reduceMotion ? Theme.Motion.reducedFade : nil, value: scroll.isCompact)
+        // A bar's title stays a bar's size.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var restingTitle: some View {
+        HeroEyebrow(HomeFeed.heroEyebrow(for: entry), isLive: entry.kind == .live)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .heroPalette(slide.palette)
+    }
+
+    @ViewBuilder
+    private var compactTitle: some View {
+        if let featured = entry.featured {
+            Button {
+                openGame(featured)
+            } label: {
+                matchup(featured)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(HomeFeed.heroSpokenLabel(for: entry, now: now))
+            .accessibilityHint("Opens the game.")
+            .accessibilityIdentifier("home.hero.compact")
+        } else {
+            HStack(spacing: Theme.Grid.x1) {
+                TeamLogo(team: entry.team, size: crestSize)
+                Text(entry.team.shortName)
+                    .font(Theme.Typography.rowEmphasized)
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    /// Away first, as the hero reads.
+    private func matchup(_ featured: HomeFeaturedGame) -> some View {
+        let favoriteIsHome = featured.favoriteIsHome
+        return HStack(spacing: Theme.Grid.x1) {
+            crest(featured, isFavorite: !favoriteIsHome)
+            Text(abbreviation(featured, isFavorite: !favoriteIsHome))
+            fact(featured)
+                .fontWeight(.regular)
+            Text(abbreviation(featured, isFavorite: favoriteIsHome))
+            crest(featured, isFavorite: favoriteIsHome)
+        }
+        .font(Theme.Typography.rowEmphasized)
+        .monospacedDigit()
+        .foregroundStyle(Color.primary)
+        .lineLimit(1)
+        .frame(minHeight: Theme.Layout.minimumHitTarget)
+        .contentShape(.rect)
+    }
+
+    @ViewBuilder
+    private func crest(_ featured: HomeFeaturedGame, isFavorite: Bool) -> some View {
+        if isFavorite {
+            TeamLogo(team: entry.team, size: crestSize)
+        } else {
+            HomeOpponentLogo(game: featured.game, league: entry.team.league, size: crestSize)
+        }
+    }
+
+    private func abbreviation(_ featured: HomeFeaturedGame, isFavorite: Bool) -> String {
+        if isFavorite {
+            let team = entry.team
+            return team.abbreviation.isEmpty ? team.shortName : team.abbreviation
+        }
+        if let known = slide.opponent?.abbreviation, !known.isEmpty {
+            return known
+        }
+        return HomeFeed.opponentAbbreviation(of: featured.game)
+    }
+
+    /// The countdown, or the score, away side first.
+    @ViewBuilder
+    private func fact(_ featured: HomeFeaturedGame) -> some View {
+        let game = featured.game
+        switch featured.phase {
+        case .upcoming:
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                Text(HomeFeed.compactCountdown(
+                    to: game.dateAsDate,
+                    from: context.date.addingTimeInterval(HomeHero.clockSkew(now: now))
+                ))
+            }
+        case .live:
+            if let live = featured.live {
+                Text(ScoreLine.score(team: "\(live.state.awayScore)", opponent: "\(live.state.homeScore)"))
+            } else {
+                Text("Live")
+            }
+        case .final:
+            if game.score.isEmpty || game.opponentScore.isEmpty {
+                Text("Final")
+            } else if featured.favoriteIsHome {
+                Text(ScoreLine.score(team: game.opponentScore, opponent: game.score))
+            } else {
+                Text(ScoreLine.score(team: game.score, opponent: game.opponentScore))
+            }
+        }
+    }
+}
+
+// MARK: - Crests
 
 /// An opponent's crest straight on the hero's colour, cut out as the
 /// favorite's is (`CutoutCrest`): the schedule's logo, stored and measured
@@ -449,24 +798,11 @@ struct HomeOpponentCrest: View {
     let game: Game
     let league: LeagueID
     let size: CGFloat
-    /// The colour behind it, as six hex digits (`HomeHeroStyle.fillHex`).
+    /// The colour behind it, as six hex digits (`Theme.HeroPalette.fillHex`).
     let onHex: String
 
-    /// A stand-in team for the crest: the opponent's id and the schedule's
-    /// logo, or for the monogram its name and an abbreviation from it, in
-    /// a colour picked from its id.
-    private var standIn: TeamRef {
-        TeamRef(
-            league: league, espnID: game.opponentID.isEmpty ? game.opponent : game.opponentID,
-            displayName: game.opponent, shortName: game.opponent,
-            abbreviation: String(game.opponent.prefix(3)).uppercased(), location: "",
-            colorHex: "", alternateColorHex: "",
-            logoURL: game.opponentID.isEmpty ? nil : URL(string: game.opponentLogo),
-            logoDarkURL: nil, logoAsset: nil
-        )
-    }
-
     var body: some View {
+        let standIn = HomeFeed.opponentStandIn(of: game, league: league)
         if game.opponentID.isEmpty, !game.opponentLogo.isEmpty {
             RemoteImage(url: URL(string: game.opponentLogo), showsProgress: false) {
                 MonogramTeam(team: standIn, size: size)
@@ -480,28 +816,25 @@ struct HomeOpponentCrest: View {
     }
 }
 
-/// "Live" beside a red dot, in primary text on the inset surface so it
-/// reads the same over every team's colour, as a schedule card's status
-/// pill does. The word says it too: never colour alone (G-4).
-struct LivePill: View {
-    let dotSize: CGFloat
+/// An opponent's crest on a card or the bar, where nothing is behind it
+/// but the surface: the schedule's logo as `TeamLogo` draws any crest, in
+/// the variant for the appearance; a monogram where the feed gives none.
+struct HomeOpponentLogo: View {
+    let game: Game
+    let league: LeagueID
+    let size: CGFloat
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            Circle()
-                .fill(.red)
-                .frame(width: dotSize, height: dotSize)
-                .accessibilityHidden(true)
-            Text("Live")
-                .font(.caption2.weight(.semibold))
-                .lineLimit(1)
+        let standIn = HomeFeed.opponentStandIn(of: game, league: league)
+        if game.opponentID.isEmpty, !game.opponentLogo.isEmpty {
+            RemoteImage(url: URL(string: game.opponentLogo), showsProgress: false) {
+                MonogramTeam(team: standIn, size: size)
+            }
+            .aspectRatio(contentMode: .fit)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+        } else {
+            TeamLogo(team: standIn, size: size)
         }
-        // The label colour itself, not `.primary`, which resolves to the
-        // hero's inherited ink (white on a dark team colour), unreadable on
-        // the near-white inset surface in light mode.
-        .foregroundStyle(Color.primary)
-        .padding(.horizontal, Theme.Spacing.s)
-        .padding(.vertical, Theme.Spacing.xs)
-        .background(Theme.Surface.insetCard, in: Theme.Radius.chip)
     }
 }
