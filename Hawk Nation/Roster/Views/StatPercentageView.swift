@@ -8,12 +8,12 @@
 
 import SwiftUI
 
-/// A rate's slim bar beneath its row on a player sheet: `fraction` of the
-/// track filled in the team's accent (`TeamColors.accent(for:)`, F3), over
-/// a track in the system fill, which reads on the inset rows in light and
-/// dark alike (P3). The sheet draws one only over enough attempts
-/// (`PlayerSheetCell.minimumBarAttempts`); below that the row reads "0 of
-/// 3" instead.
+/// A rate's slim bar beneath its row on a player sheet, 8 pt tall at the
+/// default text size: `fraction` of the track filled in the team's accent
+/// (`TeamColors.accent(for:)`, F3), over a track in the system fill, which
+/// reads on the inset rows in light and dark alike (P3). The sheet draws
+/// one only over enough attempts (`PlayerSheetCell.minimumBarAttempts`);
+/// below that the row reads "0 of 3" instead.
 ///
 /// Decorative: the row speaks its label and figure, so VoiceOver skips the
 /// bar.
@@ -23,7 +23,7 @@ struct StatPercentageView: View {
     /// The fill: the team's accent on a content card.
     var color: Color
 
-    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 6
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = Theme.Grid.x1
 
     /// The unfilled track: grey enough to see on the inset surface in
     /// either appearance, firmer under Increase Contrast.
@@ -51,10 +51,10 @@ struct StatPercentageView: View {
 }
 
 #Preview {
-    VStack(spacing: Theme.Spacing.m) {
+    VStack(spacing: Theme.Grid.x2) {
         StatPercentageView(fraction: 0.47, color: .blue)
         StatPercentageView(fraction: 0.02, color: .blue)
         StatPercentageView(fraction: 1, color: .blue)
     }
-    .padding()
+    .padding(Theme.Layout.cardPadding)
 }

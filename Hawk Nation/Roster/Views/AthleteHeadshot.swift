@@ -31,6 +31,10 @@ import UIKit
 /// The photo fills the same frame when it arrives, so nothing moves; it
 /// never waits for its licence. Long-pressing a photo shows its credit:
 /// for a Commons photo, its licence too, fetched then.
+///
+/// `onResolve(_:)` tells a caller which of these it settled on
+/// (`AthleteHeadshotSource`), for one that frames ESPN's cut-out differently
+/// from a rectangular photo, as the player sheet's hero does.
 struct AthleteHeadshot<Placeholder: View>: View {
     private let espnURL: URL?
     /// Whether the feed gave ESPN's generic silhouette (`missingHeadshot`):
@@ -43,9 +47,14 @@ struct AthleteHeadshot<Placeholder: View>: View {
     private let query: SoccerHeadshotQuery?
     private let showsProgress: Bool
     private let placeholder: Placeholder
+    /// Told where the photo drawn comes from, at first and whenever that
+    /// changes (`onResolve(_:)`).
+    private var resolveAction: (@MainActor (AthleteHeadshotSource) -> Void)? = nil
 
     /// Whether ESPN's image failed to load, or there was no URL.
     @State private var espnFailed = false
+    /// Whether ESPN's image has loaded.
+    @State private var espnLoaded = false
     /// The fallback photo drawn, once loaded.
     @State private var loaded: LoadedPhoto?
     /// Photos that would not load here — FotMob's 403 for a player it has
@@ -149,6 +158,12 @@ struct AthleteHeadshot<Placeholder: View>: View {
             : []
         // A source turned off, or whose key went, takes its photo with it.
         let drawn = loaded.flatMap { isCurrent($0, in: states) ? $0 : nil }
+        let resolved = AthleteHeadshotSource.resolve(
+            espnLoaded: espnLoaded,
+            needsFallback: needsFallback,
+            drawn: drawn?.source,
+            choice: choice
+        )
         Group {
             if let drawn {
                 fallbackImage(drawn)
@@ -156,7 +171,11 @@ struct AthleteHeadshot<Placeholder: View>: View {
                 placeholder
             } else {
                 RemoteImage(url: espnURL, showsProgress: showsProgress, onLoad: { didLoad in
-                    if !didLoad { espnFailed = true }
+                    if didLoad {
+                        espnLoaded = true
+                    } else {
+                        espnFailed = true
+                    }
                 }) {
                     placeholder
                 }
@@ -209,6 +228,9 @@ struct AthleteHeadshot<Placeholder: View>: View {
             }
             loaded = LoadedPhoto(source: source, url: url, image: image)
             noteShown(source)
+        }
+        .onChange(of: resolved, initial: true) { _, source in
+            resolveAction?(source)
         }
     }
 
@@ -276,6 +298,77 @@ struct AthleteHeadshot<Placeholder: View>: View {
     }
 }
 
+extension AthleteHeadshot {
+    /// Calls `action` with where the headshot's photo comes from, once at
+    /// first and again whenever that changes: ESPN's image landing, a later
+    /// source's photo replacing the placeholder.
+    func onResolve(_ action: @escaping @MainActor (AthleteHeadshotSource) -> Void) -> AthleteHeadshot {
+        var copy = self
+        copy.resolveAction = action
+        return copy
+    }
+}
+
+/// Where the photo an `AthleteHeadshot` draws comes from, as far as it is
+/// settled. ESPN's headshots are cut-outs on a clear ground; the other
+/// sources' are rectangular photos.
+enum AthleteHeadshotSource: Hashable, Sendable {
+    /// ESPN's image may still load: nothing is drawn yet.
+    case loading
+    /// ESPN has no headshot and the sources after it are being asked, or
+    /// one's photo is on its way: ESPN's silhouette or the placeholder is
+    /// drawn meanwhile.
+    case searching
+    /// ESPN's own headshot.
+    case espn
+    /// A photo from a source after ESPN.
+    case fallback(HeadshotSource)
+    /// No source has a photo: the silhouette or the placeholder stays.
+    case missing
+
+    /// Whether a photo of the athlete is drawn.
+    var hasPhoto: Bool {
+        switch self {
+        case .espn, .fallback:
+            return true
+        case .loading, .searching, .missing:
+            return false
+        }
+    }
+
+    /// What a headshot will report before it has loaded anything, from the
+    /// roster feed's `photo` alone: `searching` where the feed gave no
+    /// headshot or ESPN's silhouette, else `loading`.
+    static func initial(photo: String) -> AthleteHeadshotSource {
+        photo.isEmpty || photo == missingHeadshot || URL(string: photo) == nil ? .searching : .loading
+    }
+
+    /// The source for what an `AthleteHeadshot` knows: a fallback photo
+    /// once one is `drawn`; else ESPN's once it has loaded; else, where
+    /// ESPN has none (`needsFallback`), `searching` while the tiers'
+    /// `choice` may still bring a photo and `missing` once it can't.
+    static func resolve(
+        espnLoaded: Bool,
+        needsFallback: Bool,
+        drawn: HeadshotSource?,
+        choice: HeadshotTiers.Choice
+    ) -> AthleteHeadshotSource {
+        if let drawn { return .fallback(drawn) }
+        guard needsFallback else { return espnLoaded ? .espn : .loading }
+        switch choice {
+        case .photo, .waiting:
+            return .searching
+        case .placeholder:
+            return .missing
+        }
+    }
+}
+
+/// The pixel size of ESPN's full headshots (`…/players/full/{id}.png`),
+/// which every roster feed links: the player sheet draws one no larger
+/// than its own pixels.
+let espnHeadshotPixelSize = CGSize(width: 600, height: 436)
+
 /// A photo from API-Football, FotMob or TheSportsDB drawn in place of
 /// ESPN's. Long-pressing it shows its credit.
 private struct CreditedHeadshotImage: View {
@@ -333,19 +426,22 @@ private struct CommonsCreditPreview: View {
 
     private var store: WikidataHeadshotStore { .shared }
 
+    /// The preview's width: twice the sheet's hero headshot.
+    private static var width: CGFloat { Theme.Layout.Headshot.hero * 2 }
+
     var body: some View {
         let photo = store.photo(espnID: espnID, league: league) ?? self.photo
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        VStack(alignment: .leading, spacing: Theme.Grid.x1) {
             Image(uiImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 250)
+                .frame(width: Self.width)
             Text(photo.creditLine)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(width: 250, alignment: .leading)
+                .font(Theme.Typography.metadata)
+                .foregroundStyle(Theme.Palette.metadata)
+                .frame(width: Self.width, alignment: .leading)
         }
-        .padding(Theme.Spacing.m)
+        .padding(Theme.Layout.cardPadding)
         // Someone is looking at the credit: now it is worth asking for.
         .task { store.requestLicenses(for: [photo]) }
     }
@@ -391,7 +487,8 @@ struct PhotoCreditsView: View {
             Section {
                 if store.shownThisSession.isEmpty {
                     Text("No Wikimedia Commons photos shown yet.")
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Typography.body)
+                        .foregroundStyle(Theme.Palette.metadata)
                 } else {
                     ForEach(store.shownThisSession, id: \.fileTitle) { photo in
                         PhotoCreditRow(photo: photo)
@@ -404,13 +501,7 @@ struct PhotoCreditsView: View {
             if !apiFootball.shownThisSession.isEmpty {
                 Section {
                     ForEach(apiFootball.shownThisSession, id: \.playerID) { photo in
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text(photo.name)
-                                .font(.subheadline)
-                            Text(ApiFootballPhoto.creditLine)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        SourceCreditRow(name: photo.name, credit: ApiFootballPhoto.creditLine)
                     }
                 } header: {
                     Text("API-Football")
@@ -443,6 +534,9 @@ struct PhotoCreditsView: View {
                 }
             }
         }
+        // The brand theme's field behind the list, as on Settings.
+        .scrollContentBackground(.hidden)
+        .themeAmbientPage()
         .navigationTitle("Photo Credits")
         .navigationBarTitleDisplayMode(.inline)
         // Licences are fetched only for credits someone reads.
@@ -456,12 +550,12 @@ private struct SourceCreditRow: View {
     let credit: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
             Text(name)
-                .font(.subheadline)
+                .font(Theme.Typography.body)
             Text(credit)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Theme.Typography.metadata)
+                .foregroundStyle(Theme.Palette.metadata)
         }
     }
 }
@@ -470,15 +564,16 @@ private struct PhotoCreditRow: View {
     let photo: CommonsPhoto
 
     var body: some View {
-        let label = VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        let label = VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
             Text(photo.displayTitle)
-                .font(.subheadline)
+                .font(Theme.Typography.body)
             Text(photo.creditLine)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(Theme.Typography.metadata)
+                .foregroundStyle(Theme.Palette.metadata)
         }
         if let page = photo.descriptionPageURL {
             Link(destination: page) { label }
+                .tint(Theme.Palette.link)
                 .accessibilityHint("Opens the photo's page on Wikimedia Commons.")
         } else {
             label
