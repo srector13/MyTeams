@@ -33,17 +33,23 @@ struct HomeView: View {
     let addTeams: @MainActor () -> Void
     /// Opens Settings, which `Home` presents so that it outlives the tab.
     let showSettings: @MainActor () -> Void
+    /// Opens Search, which `Home` presents over the tabs: at compact
+    /// width, where Search has no tab (`HomeTabs.searchIsTab`). `nil`
+    /// where it has one.
+    let showSearch: (@MainActor () -> Void)?
 
     @State private var model = HomeViewModel()
 
     init(
         teams: [TeamRef],
         addTeams: @escaping @MainActor () -> Void,
-        showSettings: @escaping @MainActor () -> Void
+        showSettings: @escaping @MainActor () -> Void,
+        showSearch: (@MainActor () -> Void)? = nil
     ) {
         self.teams = teams
         self.addTeams = addTeams
         self.showSettings = showSettings
+        self.showSearch = showSearch
         // Before the sections read their layout: one saved by an earlier
         // build is brought up to this one's, once.
         HomeSectionLayout.migrateStoredLayoutIfNeeded()
@@ -55,7 +61,13 @@ struct HomeView: View {
                 if teams.isEmpty {
                     HomeEmptyState(addTeams: addTeams, showSettings: showSettings)
                 } else {
-                    HomeDashboard(teams: teams, model: model, addTeams: addTeams, showSettings: showSettings)
+                    HomeDashboard(
+                        teams: teams,
+                        model: model,
+                        addTeams: addTeams,
+                        showSettings: showSettings,
+                        showSearch: showSearch
+                    )
                 }
             }
             // Never drawn over the hero, which has no title at rest: kept
@@ -118,12 +130,16 @@ private struct HomeEmptyState: View {
     }
 }
 
-/// The gear to Settings in Home's bar: glass tinted with the hero's colour
-/// while the hero is under it, plain bar glass once the hero has collapsed
-/// and the page is. Which, and the colour scheme its glass and glyph are
-/// drawn in, follow `HomeScrollState.isCompact` alone, as the bar's
-/// background and title do: the bar's own scheme reaches its items late.
-private struct HomeSettingsButton: View {
+/// A button in Home's bar, the gear to Settings or the glass to Search:
+/// glass tinted with the hero's colour while the hero is under it, plain
+/// bar glass once the hero has collapsed and the page is. Which, and the
+/// colour scheme its glass and glyph are drawn in, follow
+/// `HomeScrollState.isCompact` alone, as the bar's background and title
+/// do: the bar's own scheme reaches its items late.
+private struct HomeBarButton: View {
+    let systemImage: String
+    let label: String
+    let identifier: String
     let scroll: HomeScrollState
     /// The hero's colours as drawn.
     let palette: Theme.HeroPalette
@@ -134,10 +150,10 @@ private struct HomeSettingsButton: View {
     var body: some View {
         let isCompact = scroll.isCompact
         ChromeButton(
-            systemImage: "gearshape",
-            label: "Settings",
+            systemImage: systemImage,
+            label: label,
             style: isCompact ? ChromeStyle.bar : ChromeStyle.onTeam(fillHex: palette.fillHex),
-            identifier: "home.settings",
+            identifier: identifier,
             action: action
         )
         .environment(\.colorScheme, isCompact ? pageScheme : palette.barScheme)
@@ -170,6 +186,9 @@ private struct HomeDashboard: View {
     let model: HomeViewModel
     let addTeams: @MainActor () -> Void
     let showSettings: @MainActor () -> Void
+    /// Opens Search from the bar, where Search has no tab
+    /// (`HomeView.showSearch`).
+    let showSearch: (@MainActor () -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -218,12 +237,14 @@ private struct HomeDashboard: View {
         teams: [TeamRef],
         model: HomeViewModel,
         addTeams: @escaping @MainActor () -> Void,
-        showSettings: @escaping @MainActor () -> Void
+        showSettings: @escaping @MainActor () -> Void,
+        showSearch: (@MainActor () -> Void)? = nil
     ) {
         self.teams = teams
         self.model = model
         self.addTeams = addTeams
         self.showSettings = showSettings
+        self.showSearch = showSearch
     }
 
     /// The widest the page's two columns run on an iPad.
@@ -489,7 +510,10 @@ private struct HomeDashboard: View {
                 // The way to Settings and its alerts from where the app
                 // opens, as a team page has it (A-5).
                 ToolbarItem(placement: .topBarTrailing) {
-                    HomeSettingsButton(
+                    HomeBarButton(
+                        systemImage: "gearshape",
+                        label: "Settings",
+                        identifier: "home.settings",
                         scroll: scroll,
                         palette: selected.palette,
                         pageScheme: colorScheme,
@@ -498,6 +522,23 @@ private struct HomeDashboard: View {
                 }
                 // The button draws its own glass, tinted for the hero.
                 .sharedBackgroundVisibility(.hidden)
+
+                // Search, where it has no tab: across the bar from the
+                // gear, so the title between them stays centred.
+                if let showSearch {
+                    ToolbarItem(placement: .topBarLeading) {
+                        HomeBarButton(
+                            systemImage: "magnifyingglass",
+                            label: "Search",
+                            identifier: "home.search",
+                            scroll: scroll,
+                            palette: selected.palette,
+                            pageScheme: colorScheme,
+                            action: showSearch
+                        )
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
             }
             .toolbarBackground(background, for: .navigationBar)
             .toolbarBackgroundVisibility(.visible, for: .navigationBar)

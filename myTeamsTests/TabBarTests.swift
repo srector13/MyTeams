@@ -179,22 +179,29 @@ struct HomeTabTests {
         #expect(TeamRef.parse(id: HomeTabs.homeID) == nil)
     }
 
-    @Test("Home and Search take two of the compact bar's slots")
-    func homeAndSearchTakeSlots() {
-        #expect(HomeTabs.fixedTabCount == 2)
-        let teamRoom = HomeTabs.compactCapacity - HomeTabs.fixedTabCount
-        // Home, three teams and Search fill the bar.
+    @Test("Search is a tab at regular width and a button in Home's bar at compact width")
+    func searchPlacement() {
+        #expect(HomeTabs.searchIsTab(isCompactWidth: false))
+        #expect(!HomeTabs.searchIsTab(isCompactWidth: true))
+        #expect(HomeTabs.fixedTabCount(searchIsTab: true) == 2)
+        #expect(HomeTabs.fixedTabCount(searchIsTab: false) == 1)
+    }
+
+    @Test("At compact width Home and four teams fill the bar; a fifth brings More")
+    func homeTakesOneSlot() {
+        let teamRoom = HomeTabs.compactCapacity - HomeTabs.fixedTabCount(searchIsTab: false)
+        // Home and four teams: every team in the bar, no "More".
         #expect(HomeTabs.barCount(teamCount: 3, barCapacity: teamRoom) == 3)
-        // A fourth team: Home, two teams, Search and "More" listing the
-        // other two.
-        #expect(HomeTabs.barCount(teamCount: 4, barCapacity: teamRoom) == 2)
-        #expect(HomeTabs.barCount(teamCount: 12, barCapacity: teamRoom) == 2)
+        #expect(HomeTabs.barCount(teamCount: 4, barCapacity: teamRoom) == 4)
+        // A fifth team: Home, three teams and "More" listing the other two.
+        #expect(HomeTabs.barCount(teamCount: 5, barCapacity: teamRoom) == 3)
+        #expect(HomeTabs.barCount(teamCount: 12, barCapacity: teamRoom) == 3)
         // However many teams, the bar never holds more than its capacity:
-        // the fixed tabs, the teams in the bar, and "More" once needed.
+        // Home, the teams in the bar, and "More" once needed.
         for count in 0...12 {
             let inBar = HomeTabs.barCount(teamCount: count, barCapacity: teamRoom)
             let more = inBar < count ? 1 : 0
-            #expect(HomeTabs.fixedTabCount + inBar + more <= HomeTabs.compactCapacity)
+            #expect(HomeTabs.fixedTabCount(searchIsTab: false) + inBar + more <= HomeTabs.compactCapacity)
             #expect(inBar <= count)
         }
     }
@@ -205,8 +212,8 @@ struct HomeTabTests {
     }
 }
 
-/// The search tab (iOS 26's search role): last in the bar, always there with
-/// it, and never one favorite's.
+/// Search: a tab (iOS 26's search role) at regular width, a button in
+/// Home's bar at compact width, and never one favorite's.
 @Suite("Search tab")
 struct SearchTabTests {
     private let chiefs = "football/nfl:12"
@@ -272,6 +279,29 @@ struct SearchTabTests {
         let followed = HomeRouting.searchPath(path, opening: .chiefs)
         #expect(followed.last == TeamBrowserView.Route.team(.chiefs))
         #expect(followed.count == 4)
+    }
+
+    @Test("Search stays open as the width moves it between the bar and Home's button")
+    func searchFollowsTheWidth() {
+        // Open over the tabs, then the bar gains Search's tab: on the tab.
+        let widened = HomeRouting.searchPlaced(selection: HomeTabs.homeID, showsCover: true, isTab: true)
+        #expect(widened.selection == HomeTabs.searchID)
+        #expect(!widened.showsCover)
+        // On Search's tab, then the bar loses it: open over Home.
+        let narrowed = HomeRouting.searchPlaced(selection: HomeTabs.searchID, showsCover: false, isTab: false)
+        #expect(narrowed.selection == HomeTabs.homeID)
+        #expect(narrowed.showsCover)
+        // Closed stays closed, on whatever tab.
+        let onTeam = HomeRouting.searchPlaced(selection: chiefs, showsCover: false, isTab: true)
+        #expect(onTeam.selection == chiefs)
+        #expect(!onTeam.showsCover)
+        let stillOnTeam = HomeRouting.searchPlaced(selection: chiefs, showsCover: false, isTab: false)
+        #expect(stillOnTeam.selection == chiefs)
+        #expect(!stillOnTeam.showsCover)
+        // Open over a team's tab at compact width stays as it is.
+        let open = HomeRouting.searchPlaced(selection: chiefs, showsCover: true, isTab: false)
+        #expect(open.selection == chiefs)
+        #expect(open.showsCover)
     }
 
     @Test("teamOpened never touches Search's state: Home pushes on its stack instead")
