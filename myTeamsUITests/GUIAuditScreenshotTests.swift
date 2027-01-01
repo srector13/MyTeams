@@ -674,6 +674,10 @@ final class GUIAuditScreenshotTests: XCTestCase {
 
         // Search: men's and women's teams apart, Kansas before Arkansas.
         let open = app.buttons["home.search"].firstMatch
+        if !open.exists {
+            tapTab(at: 0, in: app)
+            pause(2)
+        }
         if open.waitForExistence(timeout: 5), open.isHittable {
             open.tap()
             let field = app.searchFields.firstMatch
@@ -725,7 +729,10 @@ final class GUIAuditScreenshotTests: XCTestCase {
                     pause(6)
                     shot("womens-page")
                 } else {
-                    miss("the women's team's tab")
+                    // The second team's tab, by its place in the bar.
+                    tapTab(at: 2, in: app)
+                    pause(6)
+                    shot("womens-page-by-place")
                 }
                 let menByID = app.buttons["teamPicker.team.basketball/mens-college-basketball:2305"].firstMatch
                 let men = menByID.exists
@@ -735,6 +742,10 @@ final class GUIAuditScreenshotTests: XCTestCase {
                     men.tap()
                     pause(5)
                     shot("mens-page")
+                } else {
+                    tapTab(at: 1, in: app)
+                    pause(5)
+                    shot("mens-page-by-place")
                 }
             }
             app.terminate()
@@ -1695,6 +1706,16 @@ final class GUIAuditScreenshotTests: XCTestCase {
             }
         }
 
+        // Where the bar draws the tab, when it names none of them. The
+        // header alone can't tell this team's page from the one before,
+        // so the caller's captures are the check.
+        tapTab(at: index + 1, in: app)
+        pause(3)
+        if header.waitForExistence(timeout: 8) {
+            miss("team \(index + 1) (\(name)): opened by a tap at its tab's place, not by name")
+            return true
+        }
+
         shot("team\(index + 1)-not-found")
         miss("team \(index + 1) (\(name)): no tab, tile or More row opened its page")
         return false
@@ -1975,6 +1996,19 @@ final class GUIAuditScreenshotTests: XCTestCase {
 
     private func pause(_ seconds: TimeInterval) {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// A tap where an iPhone's floating bar draws its tab at `position`
+    /// of `count` (Home is 0): for a launch whose bar gives the tests
+    /// neither identifiers nor labels. Measured from the captures of a bar
+    /// of five.
+    @MainActor
+    private func tapTab(at position: Int, of count: Int = 5, in app: XCUIApplication) {
+        // An iPad's bar is elsewhere, and names its tabs.
+        guard count > 1, app.windows.firstMatch.frame.width < 600 else { return }
+        let first = 0.187, last = 0.87
+        let x = first + (last - first) * Double(position) / Double(count - 1)
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.94)).tap()
     }
 
     private var outputDirectory: URL? {
