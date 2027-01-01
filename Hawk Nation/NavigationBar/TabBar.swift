@@ -193,7 +193,7 @@ struct Home: View {
         Binding {
             selection
         } set: { tab in
-            choose(tab)
+            apply(HomeRouting.tabTapped(routing, tab: tab, teams: teams.map(\.id)))
         }
     }
 
@@ -626,6 +626,19 @@ enum HomeRouting {
         guard HomeTabs.isFixedTab(team) || teams.contains(team) else { return state }
         var next = state
         next.selection = team
+        return next
+    }
+
+    /// The reader tapped `tab` in the bar. Another tab is chosen
+    /// (`teamChosen`). The tab already selected goes back to its own page:
+    /// any other team's page pushed over it is popped, as a second tap on
+    /// a tab does in the system's apps.
+    static func tabTapped(_ state: State, tab: TeamRef.ID, teams: [TeamRef.ID]) -> State {
+        guard state.selection == tab else {
+            return teamChosen(state, team: tab, teams: teams)
+        }
+        var next = state
+        next.visits[tab] = nil
         return next
     }
 
