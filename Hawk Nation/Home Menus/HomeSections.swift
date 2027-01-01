@@ -813,6 +813,11 @@ private struct FullScheduleSheet<Detail: View>: View {
 /// The table's caption names the season the tables are for (`"2026-27"`),
 /// which is not always the one under way. A college league's rows prefix
 /// ranked teams with their poll rank, `"#7 Kansas"` (`PollRanks`, R-5).
+///
+/// Where the league has more than the team's own table, a switch at the
+/// card's head picks between that table and the whole league
+/// (`StandingsScope`): every team in one table, or, for a college league,
+/// its Top 25 poll. The choice is kept, and is the same for every team.
 struct StandingsSection<Player: RosterPlayer>: View {
     let model: TeamModel<Player>
     let team: TeamRef
@@ -820,7 +825,21 @@ struct StandingsSection<Player: RosterPlayer>: View {
     /// The league's poll, for a college league; empty otherwise.
     @State private var pollRanks = PollRanks.empty
 
+    /// The league's poll as a table, for a college league's overall view.
+    @State private var poll: Standings?
+
     @State private var showsFullStandings = false
+
+    /// The team's own table, or the whole league.
+    @AppStorage(StandingsScope.storageKey) private var scope: StandingsScope = .group
+
+    /// The whole league as one table, with the columns it takes: the
+    /// feed's tables merged, or a college league's poll. `nil` where the
+    /// team's own table is already all there is.
+    private var overall: StandingsOverall? {
+        guard let standings = model.standings else { return nil }
+        return StandingsOverall.make(standings: standings, poll: poll, league: team.league)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Layout.headerToContent) {
@@ -838,11 +857,18 @@ struct StandingsSection<Player: RosterPlayer>: View {
         }
         .task(id: team.league) {
             pollRanks = await PollRankStore.shared.ranks(for: team.league)
+            poll = await downloadPoll(league: team.league)
         }
         .sheet(isPresented: $showsFullStandings) {
             if let standings = model.standings {
-                FullStandingsSheet(standings: standings, team: team, pollRanks: pollRanks)
-                    .teamLinksCloseSheet()
+                FullStandingsSheet(
+                    standings: standings,
+                    team: team,
+                    pollRanks: pollRanks,
+                    overall: overall,
+                    opensOnOverall: scope == .overall
+                )
+                .teamLinksCloseSheet()
             }
         }
     }
@@ -852,8 +878,32 @@ struct StandingsSection<Player: RosterPlayer>: View {
     @ViewBuilder
     private var standingsContent: some View {
         if let standings = model.standings, let group = standings.teamPageGroup(for: team.espnID) {
-            snapshot(of: group, in: standings)
-                .standingsCardPadding()
+            let overall = overall
+            VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+                if let overall {
+                    // The team's own table, or the whole league.
+                    Picker("Standings", selection: $scope) {
+                        Text(StandingsOverall.groupLabel(group, in: standings, leagueName: team.league.descriptor.displayName))
+                            .tag(StandingsScope.group)
+                        Text(overall.label)
+                            .tag(StandingsScope.overall)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("standings.scope")
+                }
+
+                if let overall, scope == .overall {
+                    snapshot(of: overall.group, kind: overall.kind, season: standings.seasonLabel, title: nil)
+                } else {
+                    snapshot(
+                        of: group,
+                        kind: standings.kind,
+                        season: standings.seasonLabel,
+                        title: StandingsOverall.groupTitle(group, in: standings)
+                    )
+                }
+            }
+            .standingsCardPadding()
         } else {
             switch model.standingsState {
             case .loading:
@@ -872,25 +922,26 @@ struct StandingsSection<Player: RosterPlayer>: View {
 
     /// The table as the page shows it: whole, or the rows around the team
     /// with the way to the rest beneath.
-    private func snapshot(of group: StandingsGroup, in standings: Standings) -> some View {
+    private func snapshot(of group: StandingsGroup, kind: StandingsKind, season: String, title: String?) -> some View {
         let rows = group.snapshotRows(around: team.espnID)
         let isSnapshot = rows.count < group.entries.count
         return VStack(alignment: .leading, spacing: Theme.Grid.x1) {
             StandingsTable(
-                kind: standings.kind,
+                kind: kind,
                 group: group,
                 league: team.league,
                 followedID: team.espnID,
                 accent: TeamColors.accent(for: team),
                 pollRanks: pollRanks,
                 rows: rows,
-                season: standings.seasonLabel,
-                footnote: isSnapshot ? snapshotNote(group: group) : nil
+                season: season,
+                footnote: isSnapshot ? snapshotNote(group: group) : nil,
+                title: title
             )
 
             if isSnapshot {
                 HeaderLink(
-                    "Full \(group.shortTitle(kind: standings.kind, leagueName: team.league.descriptor.displayName)) Standings",
+                    "Full \(title ?? group.shortTitle(kind: kind, leagueName: team.league.descriptor.displayName)) Standings",
                     identifier: "standings.full"
                 ) {
                     showsFullStandings = true
@@ -912,6 +963,53 @@ struct StandingsSection<Player: RosterPlayer>: View {
     }
 }
 
+/// The whole league as one table, beside a team's own on its Standings
+/// card: the table, the columns it takes, and what the card's switch and
+/// the full sheet's menu call it.
+struct StandingsOverall: Hashable, Sendable {
+    let group: StandingsGroup
+    let kind: StandingsKind
+    /// The switch's word for it: "Overall", or "Top 25" for a poll.
+    let label: String
+    /// Its name among the tables in the full sheet's menu.
+    let menuTitle: String
+
+    /// The overall view for `standings`: its tables merged into one under
+    /// the league's name (`Standings.overallGroup`); else, for a college
+    /// league, `poll`; else none. A league whose standings are already a
+    /// poll, or one table, has none.
+    static func make(standings: Standings, poll: Standings?, league: LeagueID) -> StandingsOverall? {
+        guard standings.kind != .rankings else { return nil }
+        let name = league.descriptor.displayName
+        if let merged = standings.overallGroup(named: name) {
+            return StandingsOverall(group: merged, kind: standings.kind, label: "Overall", menuTitle: "Overall (\(name))")
+        }
+        guard standings.groups.filter({ !$0.entries.isEmpty }).count > 1,
+              let poll, poll.kind == .rankings,
+              let group = poll.groups.first(where: { !$0.entries.isEmpty })
+        else { return nil }
+        return StandingsOverall(group: group, kind: .rankings, label: "Top 25", menuTitle: group.name)
+    }
+
+    /// The switch's word for the team's own table: its short name, "AFC",
+    /// "Big 12", "AL"; and for a conference of a league that keeps a
+    /// points table, the conference's, "West", where the table's own
+    /// short title would be the league's.
+    static func groupLabel(_ group: StandingsGroup, in standings: Standings, leagueName: String) -> String {
+        let kind: StandingsKind = standings.kind == .pointsTable && standings.groups.count > 1 ? .records : standings.kind
+        return group.shortTitle(kind: kind, leagueName: leagueName)
+    }
+
+    /// The caption's name for one of the feed's own tables: the table's
+    /// name where a league that keeps a points table has several (the
+    /// Western Conference, not "MLS" again); `nil` to leave it to the
+    /// table (`StandingsGroup.title`).
+    static func groupTitle(_ group: StandingsGroup, in standings: Standings) -> String? {
+        guard standings.kind == .pointsTable, standings.groups.count > 1, !group.name.isEmpty else { return nil }
+        return group.name
+    }
+}
+
 /// Every table in a league's standings, as a sheet from a team page's
 /// Standings section (T5): the team's own table first on screen, the
 /// others a pick away from the menu, each whole.
@@ -919,33 +1017,45 @@ private struct FullStandingsSheet: View {
     let standings: Standings
     let team: TeamRef
     let pollRanks: PollRanks
+    /// The whole league as one table (`StandingsOverall`), offered with
+    /// the feed's own; `nil` where there is none.
+    var overall: StandingsOverall? = nil
+    /// Whether the sheet opens on `overall`, as the card it came from was
+    /// showing it, rather than on the team's own table.
+    var opensOnOverall = false
 
     /// The table on show, when the reader has picked one other than the
-    /// team's own.
+    /// one the sheet opened on.
     @State private var selectedGroupID: StandingsGroup.ID?
 
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    /// The reader's pick, else the team's own table, else the first.
-    private var shownGroup: StandingsGroup? {
-        if let selectedGroupID, let picked = standings.groups.first(where: { $0.id == selectedGroupID }) {
-            return picked
+    /// The table on show and the columns it takes: the reader's pick, else
+    /// the one the sheet opened on (the whole league's, or the team's
+    /// own), else the first.
+    private var shown: (group: StandingsGroup, kind: StandingsKind, title: String?)? {
+        let pickedID = selectedGroupID ?? (opensOnOverall ? overall?.group.id : nil)
+        if let overall, pickedID == overall.group.id {
+            return (overall.group, overall.kind, nil)
         }
-        return standings.teamPageGroup(for: team.espnID)
+        let picked = pickedID.flatMap { id in standings.groups.first { $0.id == id } }
+        guard let group = picked ?? standings.teamPageGroup(for: team.espnID) else { return nil }
+        return (group, standings.kind, StandingsOverall.groupTitle(group, in: standings))
     }
 
     var body: some View {
         NavigationStack {
             ScrollView(.vertical) {
-                if let group = shownGroup {
+                if let shown {
                     StandingsTable(
-                        kind: standings.kind,
-                        group: group,
+                        kind: shown.kind,
+                        group: shown.group,
                         league: team.league,
                         followedID: team.espnID,
                         accent: TeamColors.accent(for: team),
                         pollRanks: pollRanks,
-                        season: standings.seasonLabel
+                        season: standings.seasonLabel,
+                        title: shown.title
                     )
                     .standingsCardPadding()
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -963,9 +1073,12 @@ private struct FullStandingsSheet: View {
                     TeamSheetCloseButton(identifier: "standings.full.close")
                 }
                 // Picks the table on show: filters in place, so an icon (F6).
-                if standings.groups.count > 1 {
+                if standings.groups.count > 1 || overall != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
+                            if let overall {
+                                Button(overall.menuTitle) { selectedGroupID = overall.group.id }
+                            }
                             ForEach(standings.groups) { group in
                                 Button(group.name) { selectedGroupID = group.id }
                             }
@@ -1005,6 +1118,10 @@ private struct StandingsTable: View {
     var season: String = ""
     /// A line under the legends, such as what a snapshot leaves out.
     var footnote: String? = nil
+    /// The caption's name for the table, where it isn't the one the group
+    /// would give itself (`StandingsGroup.title`): a conference of a
+    /// league that keeps a points table.
+    var title: String? = nil
 
     /// The rows on show, each with its index in the whole table.
     private var shownEntries: [(offset: Int, element: StandingsEntry)] {
@@ -1087,7 +1204,7 @@ private struct StandingsTable: View {
     /// The table's name and, where the name doesn't already say it, the
     /// season it's for: `"AFC West"` and `"2026"`.
     private var caption: (title: String, season: String?) {
-        let title = group.title(kind: kind, leagueName: league.descriptor.displayName)
+        let title = title ?? group.title(kind: kind, leagueName: league.descriptor.displayName)
         let season = season.trimmingCharacters(in: .whitespaces)
         // A soccer table's season already leads its feed name.
         guard !season.isEmpty, !title.contains(season) else { return (title, nil) }

@@ -121,6 +121,135 @@ struct Standings: Hashable, Sendable {
     }
 }
 
+// MARK: - Overall
+
+/// Which table a team page's Standings card shows: the team's own (its
+/// conference, division or league within the league, as the feed groups
+/// them), or the whole league in one.
+enum StandingsScope: String, CaseIterable, Sendable {
+    case group
+    case overall
+
+    /// Where the reader's choice is kept; one choice for every team.
+    static let storageKey = "standings.scope"
+}
+
+extension Standings {
+    /// The overall table's id, which no feed table has.
+    static let overallGroupID = "overall"
+
+    /// The most teams an overall table is drawn for. Every professional
+    /// league fits; Division I's 365 teams do not, and a college league's
+    /// overall view is its poll instead (`downloadPoll`).
+    static let overallTableLimit = 64
+
+    /// Every team in the league in one table, named `name`, best record
+    /// first: the tables the feed splits the league into, merged. `nil`
+    /// where there is nothing to merge (one table, as a European league's
+    /// is, or a poll) or the league is too large for one table
+    /// (`overallTableLimit`).
+    ///
+    /// Each row keeps its record and its clincher mark. Its place is its
+    /// place in this table, its games behind are behind this table's
+    /// leader, and a zone note, which belongs to the table it came from,
+    /// is dropped.
+    func overallGroup(named name: String) -> StandingsGroup? {
+        guard kind != .rankings, groups.filter({ !$0.entries.isEmpty }).count > 1 else { return nil }
+        var seen = Set<String>()
+        let all = groups.flatMap(\.entries).filter { seen.insert($0.teamID).inserted }
+        guard all.count <= Self.overallTableLimit else { return nil }
+
+        let ordered = all.sorted(by: StandingsEntry.isAheadOverall)
+        let leader = ordered.first?.record
+        let entries = ordered.enumerated().map { index, entry in
+            entry.placed(
+                rank: index + 1,
+                gamesBehind: leader.flatMap { StandingsEntry.gamesBehind(entry.record, leader: $0) } ?? ""
+            )
+        }
+        return StandingsGroup(id: Self.overallGroupID, name: name, abbreviation: name, entries: entries, shortName: name)
+    }
+}
+
+extension StandingsEntry {
+    /// The row at another place in another table: `rank` and
+    /// `gamesBehind` as given, and no zone note.
+    func placed(rank: Int, gamesBehind: String) -> StandingsEntry {
+        StandingsEntry(
+            teamID: teamID,
+            name: name,
+            shortName: shortName,
+            abbreviation: abbreviation,
+            logoURL: logoURL,
+            record: record,
+            rank: rank,
+            gamesBehind: gamesBehind,
+            conferenceRecord: conferenceRecord,
+            goalDifference: goalDifference,
+            streak: streak,
+            note: "",
+            noteColorHex: "",
+            clincher: clincher,
+            clincherNote: clincherNote
+        )
+    }
+
+    /// The share of its games a team has won, a tie counting half; zero
+    /// before its first game.
+    var winningPercentage: Double {
+        let games = record.gamesPlayed
+        return games > 0 ? (Double(record.wins) + Double(record.ties) / 2) / Double(games) : 0
+    }
+
+    /// Whether `first` stands above `second` in a league's overall table.
+    /// A league that ranks by points (soccer, hockey) goes by points, then
+    /// goal difference, then wins, then the fewer games played; every
+    /// other by winning percentage, then wins, then the fewer losses.
+    /// Teams still level go by name, so the order never depends on the
+    /// order the feed listed them in.
+    static func isAheadOverall(_ first: StandingsEntry, _ second: StandingsEntry) -> Bool {
+        if let a = first.record.points, let b = second.record.points {
+            if a != b { return a > b }
+            let goalsA = Int(first.goalDifference.replacingOccurrences(of: "+", with: "")) ?? 0
+            let goalsB = Int(second.goalDifference.replacingOccurrences(of: "+", with: "")) ?? 0
+            if goalsA != goalsB { return goalsA > goalsB }
+            if first.record.wins != second.record.wins { return first.record.wins > second.record.wins }
+            if first.record.gamesPlayed != second.record.gamesPlayed {
+                return first.record.gamesPlayed < second.record.gamesPlayed
+            }
+            return first.name < second.name
+        }
+        if first.winningPercentage != second.winningPercentage {
+            return first.winningPercentage > second.winningPercentage
+        }
+        if first.record.wins != second.record.wins { return first.record.wins > second.record.wins }
+        if first.record.losses != second.record.losses { return first.record.losses < second.record.losses }
+        return first.name < second.name
+    }
+
+    /// How far `record` is behind `leader`, as a table writes it: `"-"`
+    /// level with the leader, `"3"`, `"2.5"`. `nil` for a league that
+    /// ranks by points, which keeps no such column.
+    static func gamesBehind(_ record: Record, leader: Record) -> String? {
+        guard record.points == nil, leader.points == nil else { return nil }
+        let halves = (leader.wins - record.wins) + (record.losses - leader.losses)
+        guard halves > 0 else { return "-" }
+        return halves.isMultiple(of: 2) ? "\(halves / 2)" : "\(halves / 2).5"
+    }
+}
+
+/// A college league's poll as a table: the AP Top 25, else the first poll
+/// with any teams (`parseRankings`). What a college team's Standings card
+/// shows as the overall view, where one table of every team would run to
+/// hundreds of rows. `nil` for any other league, or with no poll to show.
+func downloadPoll(league: LeagueID) async -> Standings? {
+    guard league.isCollege,
+          let document = await HTTPClient.shared.fetch(league.rankingsURL).document
+    else { return nil }
+    let poll = parseRankings(from: document, league: league)
+    return poll.isEmpty ? nil : poll
+}
+
 // MARK: - A team page's snapshot
 
 extension StandingsGroup {
