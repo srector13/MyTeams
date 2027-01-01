@@ -395,8 +395,7 @@ final class GlassUIScreenshotTests: XCTestCase {
     /// The first roster card's player sheet, opened and closed again.
     @MainActor
     private func capturePlayerSheet(_ app: XCUIApplication, _ configuration: Configuration) {
-        // The roster is the page's last section.
-        guard let player = firstHittable("roster.player", in: app, swipes: 8) else { return }
+        guard let player = firstHittable("roster.player", in: app, swipes: 2) else { return }
         player.tap()
         let close = app.buttons["playerDetail.close"]
         if close.waitForExistence(timeout: 5) {
