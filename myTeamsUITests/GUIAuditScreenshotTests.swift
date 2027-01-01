@@ -508,6 +508,104 @@ final class GUIAuditScreenshotTests: XCTestCase {
         }
     }
 
+    /// A crest is a link to its team's page: the two in Home's hero (the
+    /// opponent's page pushed over Home, a favorite's tab), then, on a
+    /// team's page, the opponent's on a game's sheet. Then a search for
+    /// "Kansas", where a college's men's and women's teams are rows of
+    /// their own. The crests aren't accessibility elements, so the hero's
+    /// are tapped where a 402 pt wide iPhone draws them.
+    @MainActor
+    func test15_CrestLinks() {
+        run = "15-crests-light"
+        counter = 0
+        let app = launch(dark: false)
+        defer { app.terminate() }
+        guard waitForHome(app) else { return }
+        pause(6)
+        shot("home")
+
+        let screen = app.windows.firstMatch.frame
+        let home = app.buttons["teamPicker.home"].firstMatch
+        if abs(screen.width - 402) < 2 {
+            for (name, x) in [("away", 93.0), ("home", 335.0)] {
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: x, dy: 156))
+                    .tap()
+                pause(5)
+                shot("hero-\(name)-crest-tapped")
+                // Home again, at its root: its tab, twice.
+                for _ in 0..<2 where home.exists {
+                    home.tap()
+                    pause(1.5)
+                }
+            }
+        } else {
+            miss("hero crests (not a 402 pt screen)")
+        }
+
+        // A team's page, a game's sheet, the away side's crest.
+        if openTeam(app, index: 1) {
+            pause(4)
+            let card = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "schedule.game."))
+                .firstMatch
+            for _ in 0..<6 where !(card.exists && card.isHittable) {
+                stepDown(app)
+            }
+            if card.exists, card.isHittable {
+                card.tap()
+                let hero = element("gameDetail.hero", in: app)
+                if hero.waitForExistence(timeout: 10) {
+                    pause(3)
+                    shot("game-sheet")
+                    for dx in [0.1, 0.9] where hero.exists {
+                        hero.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
+                        pause(5)
+                        shot("sheet-crest-\(dx < 0.5 ? "away" : "home")-tapped")
+                        if element("teamPage.follow", in: app).exists { break }
+                        // The page's own team's crest only closed the sheet.
+                        if card.exists, card.isHittable {
+                            card.tap()
+                            _ = hero.waitForExistence(timeout: 10)
+                            pause(2)
+                        }
+                    }
+                } else {
+                    miss("game sheet for crest links")
+                }
+            } else {
+                miss("a schedule card for crest links")
+            }
+        }
+
+        // Search: men's and women's teams apart, Kansas before Arkansas.
+        for _ in 0..<2 where home.exists {
+            home.tap()
+            pause(1.5)
+        }
+        let open = app.buttons["home.search"].firstMatch
+        if open.waitForExistence(timeout: 5), open.isHittable {
+            open.tap()
+            let field = app.searchFields.firstMatch
+            if field.waitForExistence(timeout: 5), field.isHittable {
+                field.tap()
+                pause(0.8)
+                field.typeText("Kansas")
+                pause(8)
+                shot("search-kansas")
+                app.keyboards.buttons["Search"].firstMatch.tapIfExists()
+                app.keyboards.buttons["search"].firstMatch.tapIfExists()
+                pause(1)
+                shot("search-kansas-list")
+                walk(app, "search-kansas-scroll", steps: 2)
+            } else {
+                miss("search field for Kansas")
+            }
+        } else {
+            miss("home.search")
+        }
+    }
+
     // MARK: Tours
 
     /// Each bundled team's page from its hero to its roster, with every

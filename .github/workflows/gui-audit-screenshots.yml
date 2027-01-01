@@ -39,7 +39,7 @@ jobs:
         include:
           - slot: iphone
             prefer: 'iPhone 17 Pro|iPhone 17|iPhone 16 Pro'
-            only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test03_LiveTourLight -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test07_FixtureHomeMidSeason -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test11_HomeRedesign -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test12_PlayerSheetsDark -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test14_SearchAndLeagues'
+            only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test03_LiveTourLight -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test07_FixtureHomeMidSeason -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test11_HomeRedesign -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test12_PlayerSheetsDark -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test14_SearchAndLeagues -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test15_CrestLinks'
           - slot: iphone-b
             prefer: 'iPhone 17 Pro|iPhone 17|iPhone 16 Pro'
             only: '-only-testing:myTeamsUITests/GUIAuditScreenshotTests/test01_Onboarding -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test02_EmptyState -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test04_LiveTourDark -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test05_DynamicTypeAX3 -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test06_DynamicTypeXS -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test09_Accessibility -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test10_ThemePalette -only-testing:myTeamsUITests/GUIAuditScreenshotTests/test13_SoccerPhotos'
