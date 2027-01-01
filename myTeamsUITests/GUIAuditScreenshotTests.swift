@@ -832,9 +832,13 @@ final class GUIAuditScreenshotTests: XCTestCase {
             miss("\(name) team.hero.chip (no game to come)")
         }
 
+        // The Schedule header sits right under the hero: what is in view
+        // at rest is opened before the bar collapses over it.
+        var pending = Set(TeamStage.allCases)
+        _ = teamStages(app, name, scan(app), &pending)
+
         collapseBar(app, "\(name)-bar-collapsed", marker: "teamPage.header", inBar: true)
 
-        var pending = Set(TeamStage.allCases)
         var view = scan(app)
         var step = 0
         // Roster is the last section, some ten steps down.
