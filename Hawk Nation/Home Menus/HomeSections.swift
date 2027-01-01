@@ -253,7 +253,7 @@ struct RosterSection<Player: RosterPlayer, Card: View, Detail: View, FilterMenu:
     @Namespace private var cardZoom
 
     /// At accessibility text sizes the rail becomes a vertical list.
-    private var usesStackedLayout: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var usesStackedLayout: Bool { dynamicTypeSize.isAccessibilitySize && !Diag.on("rails") }
 
     /// Each card's width, so the row shows whole cards and half of the
     /// next (T3); `nil` until the rail has been measured.
@@ -447,7 +447,7 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
     @Environment(TeamNavigator.self) private var navigator: TeamNavigator?
 
     /// At accessibility text sizes the rail becomes a vertical list.
-    private var usesStackedLayout: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var usesStackedLayout: Bool { dynamicTypeSize.isAccessibilitySize && !Diag.on("rails") }
 
     /// The season's record for a season played out: the schedule's, as
     /// the header counts it, or the standings row's for a schedule that is
@@ -2298,6 +2298,9 @@ struct TeamHomeLayout<Header: View, Content: View>: View {
             HeroCollapseFade {
                 header
                     .heroPalette(palette)
+                    .ifDiag("herosmall") { view in
+                        view.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    }
             }
             // In line with the page's column; the team colour behind
             // it is `TeamPage`'s, full-bleed.
@@ -2309,7 +2312,11 @@ struct TeamHomeLayout<Header: View, Content: View>: View {
             }
 
             VStack(spacing: Theme.Layout.sectionGap) {
-                content
+                if Diag.on("nosections") {
+                    Color.clear.frame(height: 1200)
+                } else {
+                    content
+                }
             }
             .environment(\.teamPageRailMargin, margin)
             .padding(.horizontal, margin)

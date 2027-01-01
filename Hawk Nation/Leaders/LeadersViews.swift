@@ -116,7 +116,7 @@ struct LeadersSection<Player: RosterPlayer>: View {
                 }
                 .contentCard()
             }
-        } else if dynamicTypeSize.isAccessibilitySize {
+        } else if dynamicTypeSize.isAccessibilitySize && !Diag.on("rails") {
             // At accessibility text sizes the rail becomes a list.
             StackedCarousel(items: leaderCards, isInset: false) { leader in
                 leaderButton(leader)

@@ -607,6 +607,80 @@ final class myTeamsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["leagueLeaders.close"].waitForExistence(timeout: 5), "The league's leaders never opened.")
     }
 
+    /// Temporary: bisects why a team page opens under the bar at the
+    /// accessibility text sizes. Writes what it measures; asserts nothing.
+    @MainActor
+    func testAXDiag() throws {
+        continueAfterFailure = true
+        let ax3 = "UICTContentSizeCategoryAccessibilityXL"
+        let cases: [(String, String, Int)] = [
+            ("UICTContentSizeCategoryL", "", 1),
+            ("UICTContentSizeCategoryXXXL", "", 1),
+            ("UICTContentSizeCategoryAccessibilityM", "", 1),
+            (ax3, "", 1),
+            (ax3, "", 0),
+            (ax3, "nopos", 1),
+            (ax3, "nobar", 1),
+            (ax3, "noprincipal", 1),
+            (ax3, "nosections", 1),
+            (ax3, "rails", 1),
+            (ax3, "herosmall", 1),
+            (ax3, "noedge", 1),
+            (ax3, "norefresh", 1),
+            (ax3, "nopos,nobar,noprincipal,noedge,norefresh", 1),
+        ]
+        var lines: [String] = []
+        func note(_ line: String) {
+            lines.append(line)
+            print("AXDIAG \(line)")
+        }
+        for (size, flags, index) in cases {
+            let app = XCUIApplication()
+            app.launchEnvironment["MYTEAMS_FAVORITES"] = Self.bundledTeams
+            app.launchEnvironment["MYTEAMS_DIAG"] = flags
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", size, "-settings.appearance", "light"]
+            app.launch()
+            let name = "\(size.replacingOccurrences(of: "UICTContentSizeCategory", with: "")) [\(flags)] team\(index)"
+            let tabs = teamTabs(app)
+            guard tabs.firstMatch.waitForExistence(timeout: 20) else {
+                note("\(name): no team tabs")
+                app.terminate()
+                continue
+            }
+            Thread.sleep(forTimeInterval: 3)
+            let tab = pinnedTab(tabs.element(boundBy: index), in: app)
+            tab.tap()
+
+            func sample(_ moment: String) {
+                let header = app.descendants(matching: .any)["teamPage.header"].firstMatch
+                let bar = app.navigationBars.firstMatch
+                let readout = app.descendants(matching: .any)["diag.readout"].firstMatch
+                let gear = app.buttons["home.settings"].firstMatch
+                let headerY = header.exists ? "\(Int(header.frame.minY))" : "-"
+                let barFrame = bar.exists ? "\(Int(bar.frame.minY))..\(Int(bar.frame.maxY))" : "-"
+                let gearY = gear.exists ? "\(Int(gear.frame.midY))" : "-"
+                let text = readout.exists ? readout.label : "no readout"
+                note("\(name) @\(moment): headerY=\(headerY) bar=\(barFrame) gearY=\(gearY) | \(text)")
+            }
+
+            Thread.sleep(forTimeInterval: 1)
+            sample("1s")
+            Thread.sleep(forTimeInterval: 4)
+            sample("6s")
+            // A small pull and release: where the page comes to rest by
+            // itself afterwards.
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.50))
+            from.press(forDuration: 0.1, thenDragTo: to)
+            Thread.sleep(forTimeInterval: 2)
+            sample("after nudge")
+            app.terminate()
+        }
+        if let path = ProcessInfo.processInfo.environment["AXDIAG_OUT"] {
+            try? lines.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+
     @MainActor
     func testLaunchPerformance() throws {
         measure(metrics: [XCTApplicationLaunchMetric()]) {

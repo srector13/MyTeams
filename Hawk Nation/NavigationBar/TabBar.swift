@@ -997,6 +997,8 @@ private struct TeamPageBody: View {
     let showSettings: @MainActor () -> Void
 
     @State private var position = ScrollPosition(edge: .top)
+    @State private var diagGeometry = "none"
+    @State private var diagSafe = "none"
 
     @State private var chrome: TeamPageChrome
 
@@ -1081,17 +1083,29 @@ private struct TeamPageBody: View {
             // Pull to refresh every feed, whatever its age (C-1). The
             // content sets what that does; the spinner shows until every
             // feed has answered.
-            .refreshable { [chrome] in
-                await chrome.refresh?()
+            .unlessDiag("norefresh") { view in
+                view.refreshable { [chrome] in
+                    await chrome.refresh?()
+                }
             }
             // The page scrolls under the tab bar and, once the hero has
             // gone, under the navigation bar: the soft edge fades it at
             // both, so neither bar fights the cards for legibility (T-5,
             // B5). What it fades to is whatever is behind the scroll view,
             // which is why the backdrop is gone by then.
-            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollPosition($position)
+            .unlessDiag("noedge") { view in
+                view.scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            }
+            .unlessDiag("nopos") { view in
+                view
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollPosition($position)
+            }
+            .onScrollGeometryChange(for: String.self) { geometry in
+                "off=\(Int(geometry.contentOffset.y)) inset=\(Int(geometry.contentInsets.top)) h=\(Int(geometry.contentSize.height)) c=\(Int(geometry.containerSize.height))"
+            } action: { _, text in
+                diagGeometry = text
+            }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top
             } action: { _, offset in
@@ -1106,6 +1120,18 @@ private struct TeamPageBody: View {
                 }
                 chrome.update(reduceMotion: settings.reduceMotion)
             }
+        }
+        .onGeometryChange(for: String.self) { proxy in
+            "safeTop=\(Int(proxy.safeAreaInsets.top)) size=\(Int(proxy.size.height)) minY=\(Int(proxy.frame(in: .global).minY))"
+        } action: { text in
+            diagSafe = text
+        }
+        .overlay(alignment: .bottom) {
+            Text("x")
+                .font(.system(size: 4))
+                .accessibilityLabel(Text(verbatim: "\(diagSafe) | \(diagGeometry) | hero=\(Int(chrome.headerHeight))"))
+                .accessibilityIdentifier("diag.readout")
+                .allowsHitTesting(false)
         }
         // The grouped page behind the hero, showing past the foot of the
         // page and under the tab bar, the colour of the page.
@@ -1122,11 +1148,13 @@ private struct TeamPageBody: View {
         .toolbar {
             // The crest and name, once the hero's own have scrolled under
             // the bar; nothing until then.
-            ToolbarItem(placement: .principal) {
-                TeamBarTitle(team: team, chrome: chrome, pageScheme: colorScheme)
+            if !Diag.on("noprincipal") {
+                ToolbarItem(placement: .principal) {
+                    TeamBarTitle(team: team, chrome: chrome, pageScheme: colorScheme)
+                }
+                // A title, not a button: no glass behind it.
+                .sharedBackgroundVisibility(.hidden)
             }
-            // A title, not a button: no glass behind it.
-            .sharedBackgroundVisibility(.hidden)
 
             // Beside the gear on a team that wasn't followed when its page
             // opened, or opened from Search; never on a favorite's own page
@@ -1154,12 +1182,15 @@ private struct TeamPageBody: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        .toolbarBackground(barBackground(compact: compact), for: .navigationBar)
-        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-        // Over the hero, the scheme that reads on the team colour, for
-        // the system's back button; once the bar has taken over, the
-        // app's own.
-        .toolbarColorScheme(barScheme, for: .navigationBar)
+        .unlessDiag("nobar") { view in
+            view
+                .toolbarBackground(barBackground(compact: compact), for: .navigationBar)
+                .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+                // Over the hero, the scheme that reads on the team colour, for
+                // the system's back button; once the bar has taken over, the
+                // app's own.
+                .toolbarColorScheme(barScheme, for: .navigationBar)
+        }
     }
 }
 

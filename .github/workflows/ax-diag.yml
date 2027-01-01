@@ -1,0 +1,68 @@
+name: AX diag
+
+on:
+  push:
+    branches:
+      - 'claude/ax-diag'
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick and boot simulator
+        shell: bash
+        env:
+          PREFER: 'iPhone 17 Pro|iPhone 17|iPhone 16 Pro'
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          UDID_NAME=$(xcrun simctl list devices available -j | PREFER="$PREFER" python3 -c '
+          import json, os, re, sys
+          devs = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              m = re.search(r"iOS-(\d+)-(\d+)(?:-(\d+))?$", runtime)
+              if not m:
+                  continue
+              v = tuple(int(p or 0) for p in m.groups())
+              for d in devices:
+                  devs.append((v, d["name"], d["udid"]))
+          for want in os.environ["PREFER"].split("|"):
+              hits = [d for d in devs if d[1] == want] or [d for d in devs if d[1].startswith(want)]
+              if hits:
+                  hits.sort(reverse=True)
+                  print(hits[0][2] + "|" + hits[0][1])
+                  break
+          ')
+          UDID="${UDID_NAME%%|*}"
+          NAME="${UDID_NAME#*|}"
+          echo "Using $NAME ($UDID)"
+          [ -n "$UDID" ]
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Build for testing
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project myTeams.xcodeproj -scheme myTeams -destination "platform=iOS Simulator,id=$SIM_UDID" -skipPackagePluginValidation -skipMacroValidation -derivedDataPath dd build-for-testing CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | grep -E "error|warning: unre|BUILD|Testing" | tail -60
+
+      - name: Bisect
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          export TEST_RUNNER_AXDIAG_OUT="$GITHUB_WORKSPACE/axdiag.txt"
+          xcodebuild -project myTeams.xcodeproj -scheme myTeams -destination "platform=iOS Simulator,id=$SIM_UDID" -skipPackagePluginValidation -skipMacroValidation -derivedDataPath dd test-without-building CODE_SIGNING_ALLOWED=NO -only-testing:myTeamsUITests/myTeamsUITests/testAXDiag 2>&1 | tee test.log | grep -E "AXDIAG|Test Case|error|Executed" | tail -120
+
+      - name: Results
+        shell: bash
+        run: |
+          echo "==== AXDIAG RESULTS ===="
+          cat axdiag.txt 2>/dev/null || grep AXDIAG test.log || tail -60 test.log

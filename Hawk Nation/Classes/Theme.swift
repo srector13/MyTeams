@@ -1429,3 +1429,28 @@ struct SheetCloseButton: View {
     .padding(Theme.Spacing.xl)
     .background(Theme.Surface.content)
 }
+
+
+// MARK: - Temporary bisecting switches (diagnostic branch only)
+
+enum Diag {
+    static let flags: Set<String> = Set(
+        (ProcessInfo.processInfo.environment["MYTEAMS_DIAG"] ?? "")
+            .split(separator: ",").map(String.init)
+    )
+    static func on(_ flag: String) -> Bool { flags.contains(flag) }
+}
+
+extension View {
+    /// Applies `transform` unless the launch named `flag`.
+    @ViewBuilder
+    func unlessDiag<V: View>(_ flag: String, @ViewBuilder _ transform: (Self) -> V) -> some View {
+        if Diag.on(flag) { self } else { transform(self) }
+    }
+
+    /// Applies `transform` only when the launch named `flag`.
+    @ViewBuilder
+    func ifDiag<V: View>(_ flag: String, @ViewBuilder _ transform: (Self) -> V) -> some View {
+        if Diag.on(flag) { transform(self) } else { self }
+    }
+}
