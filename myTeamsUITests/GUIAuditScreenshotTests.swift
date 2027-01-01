@@ -365,6 +365,54 @@ final class GUIAuditScreenshotTests: XCTestCase {
                         dismissAlerts(app)
                         shot("settings-theme-\(palette)")
                     }
+
+                    // Purple is refused: the magic word, then classic again.
+                    if let purple = reach("settings.theme.purple", in: app, steps: 6) {
+                        tap(purple, in: app)
+                        pause(1)
+                        shot("magic-word-opening")
+                        pause(3)
+                        shot("magic-word")
+                        // It goes by itself; a tap hurries it.
+                        let word = element("magicWord", in: app)
+                        if word.exists {
+                            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+                        }
+                        pause(2)
+                        shot("after-magic-word")
+                    } else {
+                        miss("theme tile purple")
+                    }
+
+                    // The followed teams' icons, under the themes.
+                    if let teamIcons = reach("settings.teamIcons", in: app, steps: 8) {
+                        _ = teamIcons
+                        pause(1)
+                        shot("team-icons")
+                        let tiles = app.descendants(matching: .any)
+                            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "settings.teamIcon."))
+                        stepDown(app)
+                        pause(1)
+                        shot("team-icons-all")
+                        let first = tiles.firstMatch
+                        if first.exists, first.isHittable {
+                            first.tap()
+                            pause(1)
+                            shot("team-icon-picked")
+                            // Leaving the screen asks iOS for the icon,
+                            // whose alert shows the icon it changed to.
+                            app.navigationBars.buttons.firstMatch.tapIfExists()
+                            pause(3)
+                            shot("team-icon-alert")
+                            dismissAlerts(app)
+                            pause(1)
+                            shot("team-icon-after-alert")
+                        } else {
+                            miss("a team icon tile in view")
+                        }
+                    } else {
+                        miss("team icons section")
+                    }
                 } else {
                     miss("theme screen")
                 }
@@ -533,8 +581,11 @@ final class GUIAuditScreenshotTests: XCTestCase {
                     .tap()
                 pause(5)
                 shot("hero-\(name)-crest-tapped")
-                // Home again, at its root: its tab, twice.
-                for _ in 0..<2 where home.exists {
+                // Home again: a second tap on its tab pops a pushed page.
+                if home.exists {
+                    home.tap()
+                    pause(2)
+                    shot("hero-\(name)-home-tab-tapped")
                     home.tap()
                     pause(1.5)
                 }
@@ -543,46 +594,40 @@ final class GUIAuditScreenshotTests: XCTestCase {
             miss("hero crests (not a 402 pt screen)")
         }
 
-        // A team's page, a game's sheet, the away side's crest.
+        // A team's page, a game's sheet, each side's crest.
         if openTeam(app, index: 1) {
             pause(4)
-            let card = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH %@", "schedule.game."))
-                .firstMatch
-            for _ in 0..<6 where !(card.exists && card.isHittable) {
-                stepDown(app)
-            }
-            if card.exists, card.isHittable {
-                card.tap()
-                let hero = element("gameDetail.hero", in: app)
-                if hero.waitForExistence(timeout: 10) {
-                    pause(3)
-                    shot("game-sheet")
-                    for dx in [0.1, 0.9] where hero.exists {
-                        hero.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
-                        pause(5)
-                        shot("sheet-crest-\(dx < 0.5 ? "away" : "home")-tapped")
-                        if element("teamPage.follow", in: app).exists { break }
-                        // The page's own team's crest only closed the sheet.
-                        if card.exists, card.isHittable {
-                            card.tap()
-                            _ = hero.waitForExistence(timeout: 10)
-                            pause(2)
-                        }
-                    }
-                } else {
-                    miss("game sheet for crest links")
+            for dx in [0.1, 0.9] {
+                guard let card = reach("schedule.game.", isPrefix: true, in: app, steps: 6) else {
+                    miss("a schedule card for crest links")
+                    break
                 }
-            } else {
-                miss("a schedule card for crest links")
+                tap(card, in: app)
+                let hero = element("gameDetail.hero", in: app)
+                guard hero.waitForExistence(timeout: 10) else {
+                    miss("game sheet for crest links")
+                    break
+                }
+                pause(3)
+                if dx < 0.5 { shot("game-sheet") }
+                hero.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
+                pause(5)
+                shot("sheet-crest-\(dx < 0.5 ? "away" : "home")-tapped")
+                // The opponent's page: back to the team's own.
+                if element("teamPage.follow", in: app).exists {
+                    app.navigationBars.buttons.firstMatch.tapIfExists()
+                    pause(2)
+                }
             }
         }
 
-        // Search: men's and women's teams apart, Kansas before Arkansas.
+        // Home, then Search.
         for _ in 0..<2 where home.exists {
             home.tap()
             pause(1.5)
         }
+
+        // Search: men's and women's teams apart, Kansas before Arkansas.
         let open = app.buttons["home.search"].firstMatch
         if open.waitForExistence(timeout: 5), open.isHittable {
             open.tap()
