@@ -402,11 +402,25 @@ final class GUIAuditScreenshotTests: XCTestCase {
                             // Leaving the screen asks iOS for the icon,
                             // whose alert shows the icon it changed to.
                             app.navigationBars.buttons.firstMatch.tapIfExists()
-                            pause(3)
-                            shot("team-icon-alert")
+                            let alert = app.alerts.firstMatch
+                            let alerted = alert.waitForExistence(timeout: 6)
+                            shot(alerted ? "team-icon-alert" : "team-icon-no-alert")
+                            if !alerted {
+                                miss("iOS's alert for the team icon")
+                            }
                             dismissAlerts(app)
                             pause(1)
                             shot("team-icon-after-alert")
+                            // Back on the Theme screen: it says so if iOS
+                            // refused the icon.
+                            if let row = reach("settings.theme", in: app, steps: 4) {
+                                tap(row, in: app)
+                                pause(2)
+                                if element("settings.theme.iconFailed", in: app).exists {
+                                    miss("the team icon: iOS refused it")
+                                }
+                                shot("theme-after-team-icon")
+                            }
                         } else {
                             miss("a team icon tile in view")
                         }
@@ -701,7 +715,11 @@ final class GUIAuditScreenshotTests: XCTestCase {
                 pause(8)
                 shot("home-top")
                 walk(app, "home-scroll", steps: 3)
-                let women = app.buttons["teamPicker.team.basketball/womens-college-basketball:2305"].firstMatch
+                let womenByID = app.buttons["teamPicker.team.basketball/womens-college-basketball:2305"].firstMatch
+                // By its label on a launch whose bar lost its identifiers.
+                let women = womenByID.exists
+                    ? womenByID
+                    : app.tabBars.buttons.matching(NSPredicate(format: "label CONTAINS %@", "WBB")).firstMatch
                 if women.exists {
                     women.tap()
                     pause(6)
@@ -709,7 +727,10 @@ final class GUIAuditScreenshotTests: XCTestCase {
                 } else {
                     miss("the women's team's tab")
                 }
-                let men = app.buttons["teamPicker.team.basketball/mens-college-basketball:2305"].firstMatch
+                let menByID = app.buttons["teamPicker.team.basketball/mens-college-basketball:2305"].firstMatch
+                let men = menByID.exists
+                    ? menByID
+                    : app.tabBars.buttons.matching(NSPredicate(format: "label CONTAINS %@", "MBB")).firstMatch
                 if men.exists {
                     men.tap()
                     pause(5)
