@@ -1087,6 +1087,7 @@ struct HomeLeaguesTests {
         #expect(HomeFeed.shortStage("3rd Period · 12:01") == "3rd 12:01")
         #expect(HomeFeed.shortStage("5th Inning") == "5th")
         #expect(HomeFeed.shortStage("Halftime") == "Halftime")
+        #expect(HomeFeed.shortStage("Extra Time · 105'") == "ET 105'")
 
         // A live card says where the game is, after its own "Live".
         let nfl = parseScoreboard(from: try Fixture.json("nfl_scoreboard_20260927"))
@@ -1096,6 +1097,46 @@ struct HomeLeaguesTests {
         #expect(HomeFeed.leagueCardStatus(of: underWay, now: sunday) == "4th 0:48")
         let played = try #require(listed.first { $0.phase == .final })
         #expect(HomeFeed.leagueCardStatus(of: played, now: sunday).hasPrefix("Final"))
+        // A result from another day says which, by its weekday alone.
+        let dayOld = try #require(games([board("old", state: "post", start: -30 * hour)]).first)
+        let calendar = HomeFeedTests.calendar
+        let weekday = Self.now.addingTimeInterval(-30 * hour).formatted(
+            Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).weekday(.abbreviated)
+        )
+        #expect(HomeFeed.leagueCardStatus(of: dayOld, now: Self.now, calendar: calendar) == "Final · \(weekday)")
+        #expect(HomeFeed.leagueCardStatus(of: dayOld, now: Self.now.addingTimeInterval(-29 * hour), calendar: calendar) == "Final")
+    }
+
+    @Test("A row's status column never needs more than its width: the time alone, the day and channel beneath")
+    func rowStatus() throws {
+        let calendar = HomeFeedTests.calendar
+        func row(_ board: ScoreboardGame) throws -> HomeLeagueStatus {
+            let game = try #require(HomeFeed.leagueGames([board], league: .nfl, favorites: [], settings: .standard).first)
+            return HomeFeed.leagueRowStatus(of: game, now: Self.now, calendar: calendar)
+        }
+
+        // To come: the time on its own line, the day with the channel.
+        let tomorrow = try row(board("next", state: "pre", start: 26 * hour, broadcast: "ESPN"))
+        #expect(tomorrow.primary == GameCardContent.timeLabel(of: Self.now.addingTimeInterval(26 * hour), calendar: calendar))
+        #expect(tomorrow.detail == "Tomorrow · ESPN")
+        #expect(!tomorrow.isLive)
+        // No channel named: the day alone.
+        #expect(try row(board("later", state: "pre", start: 4 * hour)).detail == "Today")
+
+        // Inside the hour the countdown stays whole, over the channel.
+        let soon = try row(board("soon", state: "pre", start: 25 * 60, broadcast: "ESPN"))
+        #expect(soon.primary == "In 25 min")
+        #expect(soon.detail == "ESPN")
+
+        // Under way: the short stage. Over: as the card's label has it.
+        let nfl = parseScoreboard(from: try Fixture.json("nfl_scoreboard_20260927"))
+        let listed = HomeFeed.leagueGames(nfl.games, league: .nfl, favorites: [], settings: .standard)
+        let sunday = try #require(parseGameDate("2026-09-27T23:00Z"))
+        let underWay = try #require(listed.first { $0.id == "401872962" })
+        #expect(HomeFeed.leagueRowStatus(of: underWay, now: sunday)
+            == HomeLeagueStatus(primary: "Live", detail: "4th 0:48", isLive: true))
+        let played = try #require(listed.first { $0.phase == .final })
+        #expect(HomeFeed.leagueRowStatus(of: played, now: sunday) == HomeFeed.leagueStatus(of: played, now: sunday))
     }
 
     @Test("A league row opens a game sheet from the favorite's side, else the home side's")

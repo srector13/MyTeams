@@ -1937,19 +1937,23 @@ struct TeamPageHeader: View {
         CutoutCrest(team: team, size: crestSize, onHex: palette.fillHex)
     }
 
-    /// The team's name, the page's title until the hero has scrolled under
-    /// the bar and the bar's own title speaks for it.
+    /// The team's name, the page's header until the hero has scrolled
+    /// under the bar and the bar's own title speaks for it
+    /// (`TeamPageChrome.showsBarTitle`): one header at a time, under one
+    /// identifier.
     private var name: some View {
-        Text(team.displayName)
+        let barSpeaks: Bool = chrome?.showsBarTitle ?? false
+        return Text(team.displayName)
             .screenTitleFont()
             .lineLimit(2)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             // Past this a long name would break mid-word.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .accessibilityLabel(team.displayName)
             .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("teamPage.header")
-            .accessibilityHidden(chrome?.showsBarTitle ?? false)
+            .accessibilityIdentifier(barSpeaks ? "teamPage.heroName" : "teamPage.header")
+            .accessibilityHidden(barSpeaks)
     }
 
     /// The record line and the form guide, side by side where they fit.
@@ -2022,7 +2026,9 @@ struct TeamPageHeader: View {
 
 /// The chip at the foot of a team page's hero: the kicker ("Next", "Live"),
 /// the opponent's crest, the matchup over its start and channel, on the
-/// hero chips' glass. A button that opens the game.
+/// hero chips' glass. A button that opens the game. At accessibility text
+/// sizes the crest gives its room to the words, which stack under the
+/// kicker and wrap rather than cut off.
 private struct TeamHeroChip: View {
     let content: TeamHeroChipContent
     let league: LeagueID
@@ -2030,9 +2036,12 @@ private struct TeamHeroChip: View {
     let zoomNamespace: Namespace.ID?
 
     @Environment(\.heroPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @ScaledMetric(relativeTo: .headline) private var crestSize: CGFloat = Theme.Layout.Crest.m
     @ScaledMetric(relativeTo: .headline) private var minHeight: CGFloat = Theme.Layout.Row.double
+
+    private var stacks: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         Button {
@@ -2050,10 +2059,18 @@ private struct TeamHeroChip: View {
 
     private var label: some View {
         HStack(spacing: Theme.Grid.x1) {
-            kicker
-            HomeOpponentCrest(game: content.game, league: league, size: crestSize, onHex: palette.chipTintHex)
-            lines
+            if stacks {
+                VStack(alignment: .leading, spacing: Theme.Grid.half) {
+                    kicker
+                    lines
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                kicker
+                HomeOpponentCrest(game: content.game, league: league, size: crestSize, onHex: palette.chipTintHex)
+                lines
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Image(systemName: "chevron.forward")
                 .font(.footnote.weight(.semibold))
                 .accessibilityHidden(true)
@@ -2079,17 +2096,21 @@ private struct TeamHeroChip: View {
         .fixedSize()
     }
 
+    /// The matchup over its detail: a line each in the chip's row, as
+    /// many as they need once stacked.
     private var lines: some View {
         VStack(alignment: .leading, spacing: Theme.Grid.textPair) {
             Text(content.title)
                 .font(Theme.Typography.headline)
-                .lineLimit(1)
+                .lineLimit(stacks ? nil : 1)
             if let detail = content.detail, !detail.isEmpty {
                 Text(detail)
                     .font(Theme.Typography.metadata)
-                    .lineLimit(1)
+                    .lineLimit(stacks ? nil : 1)
             }
         }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

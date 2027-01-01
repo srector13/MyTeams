@@ -74,11 +74,21 @@ final class HomeScrollState {
     /// Whether the bar has taken over from the hero: its compact title is
     /// showing, on the system's bar rather than the team's colour.
     private(set) var isCompact = false
+    /// The offset last taken, for working the rest out again when the
+    /// hero's height changes under a page that isn't moving.
+    @ObservationIgnored private var offset: CGFloat = 0
+
+    /// `update` again at the offset last taken: the hero has changed
+    /// height (another team's page, a rotation) without a scroll to say so.
+    func remeasure(heroHeight: CGFloat, barHeight: CGFloat, reduceMotion: Bool) {
+        update(offset: offset, heroHeight: heroHeight, barHeight: barHeight, reduceMotion: reduceMotion)
+    }
 
     /// Takes the scroll view's offset from its resting place. Each value is
     /// written only when it changes, so a view reading one is not redrawn
     /// for another.
     func update(offset: CGFloat, heroHeight: CGFloat, barHeight: CGFloat, reduceMotion: Bool) {
+        self.offset = offset
         let raw = Theme.heroCollapseProgress(offset: offset, heroHeight: heroHeight, barHeight: barHeight)
         let stepped = (raw * 100).rounded() / 100
         if stepped != progress {
@@ -646,11 +656,18 @@ private struct HomeHeroCountdown: View {
 /// mini matchup — "KC 2h 5m SEA" between the two crests, the score while
 /// it's live or over, the team's name with no game — which opens the game.
 ///
+/// Which of the two it is, and so its ink, follows `HomeScrollState
+/// .isCompact` alone, as the bar's background and the gear do: the title
+/// sets its own colour scheme from it rather than taking the bar's, which
+/// the system hands its items late, and left white ink on the light bar.
+///
 /// VoiceOver hears "Home", a header, at rest: the hero says its own
 /// kicker. Collapsed, it hears the matchup.
 struct HomeHeroBarTitle: View {
     let slide: HomeHeroSlide
     let scroll: HomeScrollState
+    /// The page's colour scheme, which the collapsed bar is drawn in.
+    let pageScheme: ColorScheme
     let now: Date
     /// Whether the kicker is drawn here; at accessibility sizes it is in
     /// the page instead.
@@ -662,27 +679,37 @@ struct HomeHeroBarTitle: View {
 
     private var entry: HomeHeroEntry { slide.entry }
 
+    /// The collapsed title's ink: the label colour of the page's scheme,
+    /// said outright rather than left to the bar's environment.
+    private var compactInk: Color {
+        pageScheme == .dark ? Color.white : Color.black
+    }
+
     var body: some View {
         let progress = scroll.progress
-        let compact = Theme.heroCompactOpacity(progress: progress, reduceMotion: reduceMotion)
+        let isCompact = scroll.isCompact
+        // Nothing of the compact title shows until the bar has switched
+        // with it, so its ink is never on the wrong ground.
+        let compact = isCompact ? Theme.heroCompactOpacity(progress: progress, reduceMotion: reduceMotion) : 0
         // The kicker is gone by the time the crests reach the bar.
-        let resting = max(0, 1 - progress * 4)
+        let resting = isCompact ? 0 : max(0, 1 - progress * 4)
         ZStack {
             restingTitle
                 .opacity(showsEyebrow ? Double(resting) : 0)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Home")
                 .accessibilityAddTraits(.isHeader)
-                .accessibilityHidden(scroll.isCompact)
+                .accessibilityHidden(isCompact)
 
             compactTitle
                 .opacity(Double(compact))
-                .allowsHitTesting(scroll.isCompact)
-                .accessibilityHidden(!scroll.isCompact)
+                .allowsHitTesting(isCompact)
+                .accessibilityHidden(!isCompact)
         }
-        .animation(reduceMotion ? Theme.Motion.reducedFade : nil, value: scroll.isCompact)
+        .animation(reduceMotion ? Theme.Motion.reducedFade : nil, value: isCompact)
         // A bar's title stays a bar's size.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .environment(\.colorScheme, isCompact ? pageScheme : slide.palette.barScheme)
     }
 
     private var restingTitle: some View {
@@ -709,7 +736,7 @@ struct HomeHeroBarTitle: View {
                 TeamLogo(team: entry.team, size: crestSize)
                 Text(entry.team.shortName)
                     .font(Theme.Typography.rowEmphasized)
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(compactInk)
                     .lineLimit(1)
             }
             .accessibilityElement(children: .combine)
@@ -730,7 +757,7 @@ struct HomeHeroBarTitle: View {
         }
         .font(Theme.Typography.rowEmphasized)
         .monospacedDigit()
-        .foregroundStyle(Color.primary)
+        .foregroundStyle(compactInk)
         .lineLimit(1)
         .frame(minHeight: Theme.Layout.minimumHitTarget)
         .contentShape(.rect)

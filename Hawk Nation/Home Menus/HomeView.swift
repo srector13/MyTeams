@@ -120,21 +120,27 @@ private struct HomeEmptyState: View {
 
 /// The gear to Settings in Home's bar: glass tinted with the hero's colour
 /// while the hero is under it, plain bar glass once the hero has collapsed
-/// and the page is.
+/// and the page is. Which, and the colour scheme its glass and glyph are
+/// drawn in, follow `HomeScrollState.isCompact` alone, as the bar's
+/// background and title do: the bar's own scheme reaches its items late.
 private struct HomeSettingsButton: View {
     let scroll: HomeScrollState
-    /// The hero's colour as drawn (`Theme.HeroPalette.fillHex`).
-    let fillHex: String
+    /// The hero's colours as drawn.
+    let palette: Theme.HeroPalette
+    /// The page's colour scheme, which the collapsed bar is drawn in.
+    let pageScheme: ColorScheme
     let action: @MainActor () -> Void
 
     var body: some View {
+        let isCompact = scroll.isCompact
         ChromeButton(
             systemImage: "gearshape",
             label: "Settings",
-            style: scroll.isCompact ? ChromeStyle.bar : ChromeStyle.onTeam(fillHex: fillHex),
+            style: isCompact ? ChromeStyle.bar : ChromeStyle.onTeam(fillHex: palette.fillHex),
             identifier: "home.settings",
             action: action
         )
+        .environment(\.colorScheme, isCompact ? pageScheme : palette.barScheme)
     }
 }
 
@@ -266,13 +272,18 @@ private struct HomeDashboard: View {
     }
 
     /// Each entry with its page's colours: the team's, and where the
-    /// opponent's colour is known, its light behind its crest.
+    /// opponent's colour is known, its light behind its crest. No second
+    /// light at accessibility sizes: the restacked hero has the crests
+    /// lower and closer together, where the light would sit behind neither
+    /// and the opponent's crest would be judged against a colour that
+    /// isn't under it.
     private func slides(for entries: [HomeHeroEntry]) -> [HomeHeroSlide] {
         let intensity = settings.ambientIntensity
+        let lightsOpponent = !usesStackedLayout
         return entries.map { entry -> HomeHeroSlide in
             let opponent: TeamRef? = entry.featured.flatMap { model.opponent(in: $0) }
             var opponentHex: String?
-            if let hex = opponent?.colorHex, !hex.isEmpty {
+            if lightsOpponent, let hex = opponent?.colorHex, !hex.isEmpty {
                 opponentHex = hex
             }
             return HomeHeroSlide(
@@ -305,12 +316,9 @@ private struct HomeDashboard: View {
 
     /// Where the opponent's light is centred: level with its crest, a
     /// little outside it, which on a phone is just past the screen's edge.
-    /// The kit's own place where the crests aren't in their row.
     private func glowAnchor(for slide: HomeHeroSlide) -> UnitPoint? {
         let height = backdropHeight(for: slide)
-        guard slide.palette.opponentGlowHex != nil, !usesStackedLayout,
-              height > 0, containerSize.width > 0
-        else { return nil }
+        guard slide.palette.opponentGlowHex != nil, height > 0, containerSize.width > 0 else { return nil }
         let crest: CGFloat = isRegular ? Theme.Layout.Crest.xxl : Theme.Layout.Crest.xl
         let y = (topInset + HomeHero.topPadding + crest / 2) / height
         let content = isRegular ? min(containerSize.width, HomeHero.regularMaxWidth) : containerSize.width
@@ -430,6 +438,15 @@ private struct HomeDashboard: View {
         } action: { inset in
             topInset = inset
         }
+        // The hero changing height moves where it collapses, scroll or no
+        // scroll.
+        .onChange(of: topInset + heroHeight) { _, _ in
+            scroll.remeasure(
+                heroHeight: topInset + heroHeight,
+                barHeight: topInset,
+                reduceMotion: settings.reduceMotion
+            )
+        }
         // The grouped page behind the light, showing past the foot of the
         // page and under the tab bar.
         .background(Theme.Surface.content)
@@ -438,7 +455,8 @@ private struct HomeDashboard: View {
     /// The bar over the hero: nothing behind it at rest but the hero's
     /// light, the kicker and the gear in the hero's ink; the system's bar,
     /// with the game's one fact, once the hero has collapsed. Opaque then
-    /// under Reduce Transparency.
+    /// under Reduce Transparency. The background and scheme here, and the
+    /// title's and the gear's own, all switch on `scroll.isCompact`.
     private func chrome<Screen: View>(_ screen: Screen, selected: HomeHeroSlide) -> some View {
         let isCompact = scroll.isCompact
         let background: AnyShapeStyle
@@ -458,6 +476,7 @@ private struct HomeDashboard: View {
                     HomeHeroBarTitle(
                         slide: selected,
                         scroll: scroll,
+                        pageScheme: colorScheme,
                         now: model.now,
                         showsEyebrow: !usesStackedLayout,
                         reduceMotion: settings.reduceMotion,
@@ -470,7 +489,12 @@ private struct HomeDashboard: View {
                 // The way to Settings and its alerts from where the app
                 // opens, as a team page has it (A-5).
                 ToolbarItem(placement: .topBarTrailing) {
-                    HomeSettingsButton(scroll: scroll, fillHex: selected.palette.fillHex, action: showSettings)
+                    HomeSettingsButton(
+                        scroll: scroll,
+                        palette: selected.palette,
+                        pageScheme: colorScheme,
+                        action: showSettings
+                    )
                 }
                 // The button draws its own glass, tinted for the hero.
                 .sharedBackgroundVisibility(.hidden)
