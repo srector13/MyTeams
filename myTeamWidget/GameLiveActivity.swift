@@ -42,7 +42,7 @@ struct GameLiveActivity: Widget {
                 // VoiceOver gets labels instead.
                 DynamicIslandExpandedRegion(.center) {
                     Text(state.stage)
-                        .font(.subheadline.weight(.semibold))
+                        .font(Theme.Typography.rowEmphasized)
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -50,7 +50,7 @@ struct GameLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text(game.matchup)
-                        .font(.caption)
+                        .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .islandTextSize()
@@ -72,8 +72,7 @@ struct GameLiveActivity: Widget {
                 // The minimal presentation has no stage beside it, so its
                 // label carries the stage too.
                 Text("\(state.awayScore)–\(state.homeScore)")
-                    .font(.caption2.bold())
-                    .monospacedDigit()
+                    .font(Theme.Typography.pill)
                     .contentTransition(.numericText(value: state.scoreTotal))
                     .minimumScaleFactor(0.5)
                     .islandTextSize()
@@ -101,10 +100,15 @@ private struct GameActivityBanner: View {
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
 
     /// The followed team's crest, which scales with the names beside it.
-    @ScaledMetric(relativeTo: .body) private var crestSize: CGFloat = 32
+    @ScaledMetric(relativeTo: .body) private var crestSize: CGFloat = Theme.Layout.Crest.m
+
+    /// `Theme.Typography.figure` for the side that trails: the same size
+    /// and digits, regular. Built from the text style, so it doesn't rest
+    /// on a later weight undoing `figure`'s bold.
+    private static let trailingFigure = Font.title2.monospacedDigit()
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.m) {
+        HStack(alignment: .center, spacing: Theme.Grid.x1) {
             // Whose game this is (LA-3), as the island's leading mark says
             // (DI-1). Only where the app has stored the crest: nothing is
             // fetched here, and nothing rides in the payload (§5.4).
@@ -116,16 +120,16 @@ private struct GameActivityBanner: View {
                     .accessibilityHidden(true)
             }
 
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            VStack(alignment: .leading, spacing: Theme.Grid.half) {
                 row(game.awayName, state.awayScore, leads: state.awayScore > state.homeScore)
                 row(game.homeName, state.homeScore, leads: state.homeScore > state.awayScore)
             }
 
             Spacer(minLength: 0)
 
-            VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
+            VStack(alignment: .trailing, spacing: Theme.Grid.half) {
                 Text(state.stage)
-                    .font(Theme.Typography.cardTitle)
+                    .font(Theme.Typography.headline)
                     .monospacedDigit()
                     .foregroundStyle(nonScoreInk)
                 // Unreachable today: activities start only once a game is
@@ -147,8 +151,7 @@ private struct GameActivityBanner: View {
         // Primary ink on the system platter, light or dark; the captions
         // above step down to secondary.
         .foregroundStyle(.primary)
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.m)
+        .padding(Theme.Layout.cardPadding)
     }
 
     /// The ink for everything but the scores: primary, or secondary while
@@ -166,17 +169,17 @@ private struct GameActivityBanner: View {
         let spoken: String = leads
             ? "\(name) \(score), \(state.phase == .ended ? "won" : "leading")"
             : "\(name) \(score)"
-        return HStack(spacing: Theme.Spacing.s) {
+        return HStack(spacing: Theme.Grid.x1) {
             Text(name)
                 .font(Theme.Typography.body.weight(leads ? .bold : .regular))
                 .foregroundStyle(nonScoreInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Spacer(minLength: Theme.Spacing.xs)
-            // `statFigure` is black-weight with fixed-width digits; the side
-            // that trails drops to regular.
+            Spacer(minLength: Theme.Grid.half)
+            // `figure` is bold with fixed-width digits; the side that
+            // trails drops to regular.
             Text("\(score)")
-                .font(leads ? Theme.Typography.statFigure : Theme.Typography.statFigure.weight(.regular))
+                .font(leads ? Theme.Typography.figure : Self.trailingFigure)
                 // Rolls the digits when this side scores, as the island
                 // does (LA-3, DI-2); a cross-fade under Reduce Motion.
                 .scoreTransition(value: Double(score))
@@ -196,16 +199,18 @@ private struct GameActivityTeamScore: View {
     var body: some View {
         VStack(alignment: alignment, spacing: 0) {
             Text(name)
-                .font(.caption.weight(.semibold))
+                .font(Theme.Typography.label)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+            // A step under the app's hero figure, which the island's
+            // regions have no room for.
             Text("\(score)")
                 .font(.title.bold())
                 .monospacedDigit()
                 // Rolls the digits when a side scores (DI-2).
                 .contentTransition(.numericText(value: Double(score)))
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Theme.Grid.half)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name + " " + String(score))
     }
@@ -242,7 +247,7 @@ private struct FollowedTeamMark: View {
 
     private func abbreviation(_ text: String) -> some View {
         Text(text)
-            .font(.caption.weight(.heavy))
+            .font(Theme.Typography.eyebrow)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
     }
