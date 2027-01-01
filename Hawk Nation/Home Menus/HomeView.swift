@@ -1110,7 +1110,11 @@ private struct HomeDashboard: View {
                 newsFilter = nil
             }
             ForEach(model.teams) { team in
-                FilterChip(team.shortName, isSelected: selected?.id == team.id, identifier: "home.news.filter.\(team.id)") {
+                FilterChip(
+                    TeamTags.name(team.shortName, tag: TeamTags.tags(for: model.teams)[team.id]),
+                    isSelected: selected?.id == team.id,
+                    identifier: "home.news.filter.\(team.id)"
+                ) {
                     newsFilter = team.id
                 }
             }
@@ -1284,11 +1288,13 @@ private struct HomeNewsByline: View {
     /// White on the lead story's photo; the metadata grey otherwise.
     let color: Color?
 
+    @Environment(\.teamTags) private var teamTags
+
     var body: some View {
         let article = headline.article
         let detail = "\(article.source) · \(article.publishedAt.formatted(.relative(presentation: .named)))"
         if showsTeam {
-            CrestByline(team: headline.team.shortName, detail: detail, color: color) { size in
+            CrestByline(team: TeamTags.name(headline.team.shortName, tag: teamTags[headline.team.id]), detail: detail, color: color) { size in
                 TeamLogo(team: headline.team, size: size)
             }
         } else {

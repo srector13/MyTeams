@@ -214,6 +214,112 @@ extension View {
     }
 }
 
+// MARK: - Team tags
+
+/// Telling apart two followed teams that go by one name and one crest: a
+/// school's men's and women's basketball teams, or its basketball and
+/// football teams. Each such team carries a short code for its league,
+/// "MBB", "WBB", "FB", after its name or on its crest; a team nobody
+/// could mistake for another carries none.
+enum TeamTags {
+    /// The code for a league's teams: college sport's own abbreviations
+    /// where it has them, else the league's badge ("EPL", "UCL").
+    static func code(for league: LeagueID) -> String {
+        switch league {
+        case .mensCollegeBasketball: "MBB"
+        case .womensCollegeBasketball: "WBB"
+        case .collegeFootball: "FB"
+        default: league.badge
+        }
+    }
+
+    /// What VoiceOver says for a code, where the code is an abbreviation.
+    static func spoken(for league: LeagueID) -> String {
+        switch league {
+        case .mensCollegeBasketball: "men's basketball"
+        case .womensCollegeBasketball: "women's basketball"
+        case .collegeFootball: "football"
+        default: league.descriptor.displayName
+        }
+    }
+
+    /// The code of every team in `teams` that shares its full name with
+    /// one in another league, by team id. Empty when every name is one
+    /// team's alone.
+    static func tags(for teams: [TeamRef]) -> [TeamRef.ID: String] {
+        var tags: [TeamRef.ID: String] = [:]
+        let sameName = Dictionary(grouping: teams) { TeamSearch.fold($0.displayName) }
+        for group in sameName.values where Set(group.map(\.league)).count > 1 {
+            for team in group {
+                tags[team.id] = code(for: team.league)
+            }
+        }
+        return tags
+    }
+
+    /// `name` with the team's code after it, "Jayhawks WBB"; `name` alone
+    /// for a team with none.
+    static func name(_ name: String, tag: String?) -> String {
+        guard let tag, !tag.isEmpty else { return name }
+        return "\(name) \(tag)"
+    }
+
+    /// A team's label under its tab. A team with a code goes by its
+    /// abbreviation and the code, "KU WBB" beside "KU MBB": short enough
+    /// that the bar never cuts the code off, and the same shape for each
+    /// of the school's teams, whose short names the feeds don't always
+    /// agree on. Without an abbreviation, its short name and the code.
+    static func tabLabel(for team: TeamRef, tag: String?) -> String {
+        guard let tag, !tag.isEmpty else { return team.shortName }
+        return name(team.abbreviation.isEmpty ? team.shortName : team.abbreviation, tag: tag)
+    }
+}
+
+extension EnvironmentValues {
+    /// The followed teams that need telling apart, and each one's code
+    /// (`TeamTags.tags(for:)`). The app sets it from the favorites.
+    @Entry var teamTags: [TeamRef.ID: String] = [:]
+}
+
+/// A team's code on its crest, where there is no name beside the crest to
+/// put it after: a small capsule at the crest's lower trailing corner.
+struct TeamTagBadge: View {
+    let tag: String
+
+    var body: some View {
+        Text(tag)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Color.black)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(Color.white, in: Capsule())
+            // Up to the size a caption reaches at the large sizes; past
+            // that it would cover the crest.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Lays a team's code over the crest's lower trailing corner, when
+    /// the team has one.
+    @ViewBuilder
+    func teamTagBadge(_ tag: String?) -> some View {
+        if let tag, !tag.isEmpty {
+            overlay(alignment: .bottomTrailing) {
+                // Out past the crest's side, level with its foot, clear
+                // of the line under it.
+                TeamTagBadge(tag: tag)
+                    .offset(x: 12, y: 0)
+            }
+        } else {
+            self
+        }
+    }
+}
+
 /// A one-point light outline traced around a crest's shape: four offset
 /// copies under it, as the bar's outlined crest is drawn.
 private struct CrestOutline: ViewModifier {

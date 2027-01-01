@@ -394,7 +394,7 @@ struct TeamIconPicker: View {
                         }
                     }
 
-                    Text(team.shortName)
+                    Text(TeamTags.name(team.shortName, tag: TeamTags.tags(for: teams)[team.id]))
                         .font(Theme.Typography.rowEmphasized)
                         .foregroundStyle(Color.primary)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)

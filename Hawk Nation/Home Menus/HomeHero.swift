@@ -215,6 +215,9 @@ struct HomeHeroFade<Content: View>: View {
 /// its team's page when tapped. With one favorite there is nothing to
 /// switch between and no rail.
 struct HomeHeroPager: View {
+    /// The favorites that share a name and crest, and their codes.
+    @Environment(\.teamTags) private var teamTags
+
     let slides: [HomeHeroSlide]
     /// The team whose page is showing.
     let selected: HomeHeroSlide
@@ -318,9 +321,11 @@ struct HomeHeroPager: View {
             identifier: "home.chip.\(slide.id)",
             action: { select(slide.id) }
         ) { size in
-            // The chip picks the hero's team; its crest is its label.
+            // The chip picks the hero's team; its crest is its label,
+            // with its code where two chips would show one crest.
             CutoutCrest(team: team, size: size, onHex: surfaceHex)
                 .withoutTeamLinks()
+                .teamTagBadge(teamTags[team.id])
         }
         .accessibilityHint(hint)
         .accessibilityShowsLargeContentViewer {
@@ -666,6 +671,8 @@ private struct HomeHeroCountdown: View {
 /// VoiceOver hears "Home", a header, at rest: the hero says its own
 /// kicker. Collapsed, it hears the matchup.
 struct HomeHeroBarTitle: View {
+    @Environment(\.teamTags) private var teamTags
+
     let slide: HomeHeroSlide
     let scroll: HomeScrollState
     /// The page's colour scheme, which the collapsed bar is drawn in.
@@ -736,7 +743,7 @@ struct HomeHeroBarTitle: View {
         } else {
             HStack(spacing: Theme.Grid.x1) {
                 TeamLogo(team: entry.team, size: crestSize)
-                Text(entry.team.shortName)
+                Text(TeamTags.name(entry.team.shortName, tag: teamTags[entry.team.id]))
                     .font(Theme.Typography.rowEmphasized)
                     .foregroundStyle(compactInk)
                     .lineLimit(1)

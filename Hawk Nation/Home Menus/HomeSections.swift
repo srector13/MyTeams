@@ -2002,6 +2002,8 @@ struct TeamPageHeader: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.heroPalette) private var palette
+    /// The favorites that share a name and crest, and their codes.
+    @Environment(\.teamTags) private var teamTags
 
     /// The page around the hero (`TeamPage`), which says when the bar's
     /// title has taken over from the name here; absent in previews.
@@ -2048,6 +2050,7 @@ struct TeamPageHeader: View {
         VStack(alignment: .leading, spacing: Theme.Grid.x2) {
             VStack(alignment: .leading, spacing: Theme.Grid.x1) {
                 crest
+                leagueEyebrow
                 name
                 recordRow
             }
@@ -2055,10 +2058,25 @@ struct TeamPageHeader: View {
         }
     }
 
+    /// Which of the school's or club's teams this is, over its name, when
+    /// the reader follows more than one under that name (`TeamTags`):
+    /// "NCAA WOMEN'S BASKETBALL". Nothing for any other team.
+    @ViewBuilder
+    private var leagueEyebrow: some View {
+        if teamTags[team.id] != nil {
+            Text(team.league.descriptor.displayName)
+                .eyebrowStyle()
+                .foregroundStyle(palette.ink.opacity(0.8))
+                .lineLimit(1)
+                .accessibilityIdentifier("teamPage.league")
+        }
+    }
+
     private var rowLayout: some View {
         HStack(alignment: .center, spacing: Theme.Grid.x3) {
             crest
             VStack(alignment: .leading, spacing: Theme.Grid.x1) {
+                leagueEyebrow
                 name
                 recordRow
             }
