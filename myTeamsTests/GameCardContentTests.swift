@@ -264,6 +264,10 @@ struct GameCardContentTests {
         let start = now.addingTimeInterval(10 * 86_400)
         let card = content(game(start: start, date: "Oct 14, 2026"))
         #expect(card.status == "Oct 14 · \(time(start))")
+        // A rail card's footer has the date: its pill keeps the time alone.
+        #expect(card.railStatus == time(start))
+        #expect(content(game(start: now.addingTimeInterval(3 * 86_400), date: "Oct 7, 2026")).railStatus
+            == content(game(start: now.addingTimeInterval(3 * 86_400), date: "Oct 7, 2026")).status)
         #expect(GameCardContent.cardStartLabel(for: now.addingTimeInterval(25 * 60), now: now, calendar: calendar) == "In 25 min")
     }
 
