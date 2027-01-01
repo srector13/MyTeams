@@ -135,13 +135,16 @@ final class FavoritesStore {
         favorites.contains { $0.teamID == id }
     }
 
-    /// The followed ids that name `team`'s club in any league: the same
-    /// sport and ESPN id (`TeamSearch.clubGroups`). Bayern followed under
-    /// the UCL counts when search lists Bayern under the Bundesliga.
+    /// The followed ids that name `team`'s club: the same sport and ESPN
+    /// id, in its league or a cup (`TeamSearch.isSameClub`). Bayern followed
+    /// under the UCL counts when search lists Bayern under the Bundesliga;
+    /// a college's men's team followed does not count for its women's.
     func followedClubIDs(of team: TeamRef) -> [TeamRef.ID] {
         teamIDs.filter { id in
             guard let parsed = TeamRef.parse(id: id) else { return false }
-            return parsed.league.sport == team.league.sport && parsed.espnID == team.espnID
+            return parsed.league.sport == team.league.sport
+                && parsed.espnID == team.espnID
+                && TeamSearch.isSameClub(parsed.league, team.league)
         }
     }
 

@@ -215,6 +215,7 @@ struct GameView : View {
                 // where the fill is flat.
                 if settings.ambientIntensity >= 1 {
                     TeamLogo(team: team, size: 200, forceVariant: .default)
+                        .withoutTeamLinks()
                         .opacity(0.1)
                         .saturation(0.1)
                         .contrast(0.5)

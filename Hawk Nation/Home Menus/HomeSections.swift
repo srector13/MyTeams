@@ -477,6 +477,7 @@ struct ScheduleSection<Player: RosterPlayer, Card: View, Detail: View>: View {
                 openingIndex: max(model.nextGame - (complete ? 0 : 1), 0),
                 detail: detail
             )
+            .teamLinksCloseSheet()
         }
     }
 
@@ -841,6 +842,7 @@ struct StandingsSection<Player: RosterPlayer>: View {
         .sheet(isPresented: $showsFullStandings) {
             if let standings = model.standings {
                 FullStandingsSheet(standings: standings, team: team, pollRanks: pollRanks)
+                    .teamLinksCloseSheet()
             }
         }
     }

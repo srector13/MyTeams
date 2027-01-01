@@ -395,6 +395,7 @@ struct HomeLeagueGamesSheet: View {
             }
             .sheet(item: $selectedGame) { selection in
                 GameDetailView(game: selection.entry.game, team: selection.entry.team)
+                    .teamLinksCloseSheet()
                     .zoomTransition(sourceID: selection.sourceID, in: rowZoom)
             }
         }

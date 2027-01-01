@@ -1091,6 +1091,7 @@ struct PlayerDetailView<Player: PlayerSheetDescribing>: View {
             Gradient.Stop(color: Color.clear, location: foot),
         ]
         return TeamLogo(team: team, size: Self.crestGlowSize, forceVariant: .default)
+            .withoutTeamLinks()
             .padding(margin)
             .blur(radius: Self.crestGlowBlur)
             .mask {

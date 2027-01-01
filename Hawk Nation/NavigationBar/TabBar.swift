@@ -197,6 +197,25 @@ struct Home: View {
         }
     }
 
+    /// What a tap on a team's crest does: its page, through `navigator`.
+    private var teamLink: @MainActor (TeamRef) -> Void {
+        let opener = navigator
+        return { team in
+            opener.open(resolving: team)
+        }
+    }
+
+    /// The page pushed over Home's or a favorite's for a team that isn't
+    /// followed (`TeamVisit`).
+    private func visitPage(_ visit: TeamVisit) -> AnyView {
+        AnyView(TeamPageBody(
+            team: visit.team,
+            pages: pages,
+            isVisit: true,
+            showSettings: { showsSettings = true }
+        ))
+    }
+
     /// The reader chose `team`, from its tab in the bar or from "More".
     private func choose(_ team: TeamRef.ID) {
         apply(HomeRouting.teamChosen(routing, team: team, teams: teams.map(\.id)))
@@ -226,7 +245,9 @@ struct Home: View {
                     HomeView(
                         teams: teams,
                         addTeams: { showsBrowser = true },
-                        showSettings: { showsSettings = true }
+                        showSettings: { showsSettings = true },
+                        visits: visitPath(for: HomeTabs.homeID),
+                        visitPage: visitPage
                     )
                 } else {
                     tabs
@@ -235,6 +256,8 @@ struct Home: View {
             .environment(\.containerSize, proxy.size)
         }
         .environment(navigator)
+        // Every crest is a link to its team's page (`TeamLogo`).
+        .environment(\.openTeamLink, teamLink)
         .task(id: store.teamIDs) {
             pages.retain(store.teamIDs + visitedIDs)
             teams = await store.teamRefs()
@@ -280,6 +303,8 @@ struct Home: View {
         }
         .sheet(item: $linkedGame) { linked in
             GameDetailView(game: linked.game, team: linked.team)
+                .teamLinksCloseSheet()
+                .environment(\.openTeamLink, teamLink)
         }
         // A tab item takes a finished image, not a view that loads one, so
         // the crests are fetched here and the items redrawn as each lands.
@@ -291,12 +316,15 @@ struct Home: View {
                 }
             }
         }
+        // In the pickers and Settings a crest is part of its row.
         .sheet(isPresented: $showsBrowser) {
             TeamBrowserView(title: "Add Teams")
+                .withoutTeamLinks()
         }
         // Outlives any one team's page (A-5).
         .sheet(isPresented: $showsSettings) {
             SettingsView()
+                .withoutTeamLinks()
         }
         .fullScreenCover(isPresented: $showsSearch) {
             searchCover
@@ -419,9 +447,11 @@ struct Home: View {
             .environment(\.containerSize, proxy.size)
         }
         .environment(navigator)
+        .environment(\.openTeamLink, teamLink)
         .tint(brandTheme.accentColor)
         .sheet(isPresented: $showsSearchSettings) {
             SettingsView()
+                .withoutTeamLinks()
         }
     }
 
@@ -463,7 +493,9 @@ struct Home: View {
                     // From its first page each time, as a tab's root is.
                     searchPath = []
                     showsSearch = true
-                }
+                },
+                visits: visitPath(for: HomeTabs.homeID),
+                visitPage: visitPage
             )
             .modifier(TabPageChrome(theme: brandTheme))
         } label: {
@@ -574,7 +606,7 @@ enum HomeRouting {
             next.selection = teams.first ?? HomeTabs.homeID
         }
         // A tab that's gone takes the pages pushed over it along.
-        next.visits = next.visits.filter { teams.contains($0.key) }
+        next.visits = next.visits.filter { $0.key == HomeTabs.homeID || teams.contains($0.key) }
         if let id = next.pendingLink {
             next.pendingLink = nil
             if teams.contains(id) {
@@ -603,10 +635,10 @@ enum HomeRouting {
     /// A favorite is selected, as a tap on its tab would, and shown at its
     /// own page: anything pushed over it is popped, so a player sheet asked
     /// for with it opens on the page on screen. Any other team's page is
-    /// pushed over the selected tab's page, unless it's the one on top
-    /// already; Home has no page stack, so from Home nothing happens.
-    /// Search has its own stack, which `Home` pushes on instead
-    /// (`searchPath`). Settings and a pending link are left alone.
+    /// pushed over the selected tab's page, Home's or a favorite's, unless
+    /// it's the one on top already. Search has its own stack, which `Home`
+    /// pushes on instead (`searchPath`). Settings and a pending link are
+    /// left alone.
     static func teamOpened(_ state: State, team: TeamRef, teams: [TeamRef.ID]) -> State {
         var next = state
         if teams.contains(team.id) {
@@ -615,7 +647,7 @@ enum HomeRouting {
             return next
         }
         // No tab to push it over.
-        guard teams.contains(next.selection) else { return state }
+        guard next.selection == HomeTabs.homeID || teams.contains(next.selection) else { return state }
         var path = next.visits[next.selection] ?? []
         if path.last?.team.id != team.id {
             path.append(TeamVisit(team: team))
@@ -793,6 +825,18 @@ final class TeamNavigator {
             let found = await FavoritesStore.resolve(teamID, within: .seconds(2))
             guard !Task.isCancelled, let team = found ?? TeamRef.placeholder(id: teamID) else { return }
             open(team, playerID: playerID)
+        }
+    }
+
+    /// `open(_:playerID:)` for a team drawn from a feed, such as the one
+    /// behind a crest (`openTeamLink`): the catalog's team of that id when
+    /// it has one, with its colours and crests, else `team` as given.
+    func open(resolving team: TeamRef) {
+        resolving?.cancel()
+        resolving = Task {
+            let found = await FavoritesStore.resolve(team.id, within: .seconds(2))
+            guard !Task.isCancelled else { return }
+            open(found ?? team)
         }
     }
 
@@ -1109,6 +1153,9 @@ private struct TeamPageBody: View {
         // page and under the tab bar, the colour of the page.
         .background(Theme.Surface.content)
         .environment(chrome)
+        // This team's own crests open nothing here: the reader is on its
+        // page. Every other team's opens that team's.
+        .environment(\.teamLinkPageID, team.id)
         // The hero measured, or grown with its text: kept for the page's
         // next visit, and the collapse worked out against it.
         .onChange(of: chrome.headerHeight) { _, height in
@@ -1231,6 +1278,7 @@ private struct TeamHeroBackdrop: View {
         Color.clear
             .overlay(alignment: .trailing) {
                 TeamLogo(team: team, size: Self.watermarkSize, forceVariant: .default)
+                    .withoutTeamLinks()
                     .opacity(palette.isDark ? 0.07 : 0.1)
                     .saturation(0.1)
                     .contrast(0.5)
@@ -1378,6 +1426,7 @@ private struct TeamBarTitle: View {
         let variant: LogoVariant = TeamColors.logoVariant(for: team, onBackground: dark ? "1C1C1E" : "F2F2F7")
         return HStack(spacing: Theme.Grid.x1) {
             TeamLogo(team: team, size: size, forceVariant: variant)
+                .withoutTeamLinks()
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
 

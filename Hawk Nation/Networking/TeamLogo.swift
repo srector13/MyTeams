@@ -25,6 +25,8 @@ import UIKit
 /// A crest with no dark variant whose main colour would sink into Dark
 /// Mode's cards (a navy or purple crest) gets a thin light outline, where
 /// the app supplies the rule (`crestOutlineRule`); the widget draws none.
+///
+/// In the app a crest is a link to its team's page (`openTeamLink`).
 struct TeamLogo: View {
     let team: TeamRef
     let size: CGFloat
@@ -78,6 +80,7 @@ struct TeamLogo: View {
             }
         }
         .accessibilityHidden(true)
+        .teamLink(team, size: size)
     }
 
     /// What shows while the remote crest loads, or when there is none.
@@ -100,6 +103,115 @@ extension EnvironmentValues {
     /// in Dark Mode. The app measures the stored crest (`BarCrest`); `nil`,
     /// as in the widget, draws none.
     @Entry var crestOutlineRule: (@MainActor @Sendable (TeamRef) -> Bool)? = nil
+}
+
+// MARK: - Team links
+
+extension EnvironmentValues {
+    /// Opens a team's page from its crest: every `TeamLogo` under it is a
+    /// link to its team. `nil`, as in the widget and wherever a crest is a
+    /// picture or part of a control (a picker's row, a tab, a watermark),
+    /// leaves the crest a picture. The app sets it (`Home`), and a sheet
+    /// wraps it to close itself first (`teamLinksCloseSheet`).
+    @Entry var openTeamLink: (@MainActor (TeamRef) -> Void)? = nil
+
+    /// The team whose page the crests are on: its own crest there opens
+    /// nothing, the reader being on the page already.
+    @Entry var teamLinkPageID: TeamRef.ID? = nil
+}
+
+/// The rules of a crest as a link to its team's page.
+enum TeamLink {
+    /// The smallest side of a crest's tap area: smaller crests are tapped
+    /// through a wider square, up to `maximumOutset` a side.
+    static let minimumTarget: CGFloat = 44
+
+    /// The most a crest's tap area grows past each edge, so that two
+    /// crests stacked in a row don't take each other's taps.
+    static let maximumOutset: CGFloat = 8
+
+    /// Whether `team`'s crest opens its page, on the page of `pageID`:
+    /// a team ESPN has a page for (a numeric id; a stand-in drawn for an
+    /// opponent the feed gave no id is named by its name), and not the
+    /// team whose page it's already on.
+    static func opens(_ team: TeamRef, onPage pageID: TeamRef.ID?) -> Bool {
+        guard !team.espnID.isEmpty, team.espnID.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
+        return team.id != pageID
+    }
+
+    /// How far a crest of `size` is tapped past each of its edges.
+    static func outset(forSize size: CGFloat) -> CGFloat {
+        min(max((minimumTarget - size) / 2, 0), maximumOutset)
+    }
+}
+
+/// A crest's tap: opens its team's page through `openTeamLink`. Inside a
+/// row or card that is itself a button, the tap on the crest is the
+/// crest's, and everywhere else on the row the row's.
+private struct TeamLinkTap: ViewModifier {
+    let team: TeamRef
+    let size: CGFloat
+
+    @Environment(\.openTeamLink) private var open
+    @Environment(\.teamLinkPageID) private var pageID
+
+    func body(content: Content) -> some View {
+        if let open, TeamLink.opens(team, onPage: pageID) {
+            content
+                .contentShape(Rectangle().inset(by: -TeamLink.outset(forSize: size)))
+                .onTapGesture {
+                    open(team)
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// A sheet's crests close the sheet, then open the team's page under it.
+/// The crest of the team whose page the sheet is over only closes it.
+private struct TeamLinkSheet: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openTeamLink) private var open
+    @Environment(\.teamLinkPageID) private var pageID
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openTeamLink, closing)
+            .environment(\.teamLinkPageID, nil)
+    }
+
+    private var closing: (@MainActor (TeamRef) -> Void)? {
+        guard let open else { return nil }
+        let close = dismiss
+        let underneath = pageID
+        return { team in
+            close()
+            if team.id != underneath {
+                open(team)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Makes a crest drawn without `TeamLogo` a link to `team`'s page, as
+    /// `TeamLogo`'s own are.
+    func teamLink(_ team: TeamRef, size: CGFloat) -> some View {
+        modifier(TeamLinkTap(team: team, size: size))
+    }
+
+    /// The crests under this view are pictures, not links: a picker's
+    /// rows, a control's own crest, a watermark.
+    func withoutTeamLinks() -> some View {
+        environment(\.openTeamLink, nil)
+    }
+
+    /// For the root of a sheet's content: its crests close the sheet
+    /// before opening the team's page.
+    func teamLinksCloseSheet() -> some View {
+        modifier(TeamLinkSheet())
+    }
 }
 
 /// A one-point light outline traced around a crest's shape: four offset

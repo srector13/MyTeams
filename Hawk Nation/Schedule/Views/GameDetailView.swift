@@ -298,8 +298,10 @@ struct GameDetailView: View {
             switch player {
             case .soccer(let player):
                 PlayerDetailView(player: player, team: team)
+                    .teamLinksCloseSheet()
             case .hockey(let player):
                 PlayerDetailView(player: player, team: team)
+                    .teamLinksCloseSheet()
             }
         }
         .pollingTask {
@@ -658,6 +660,7 @@ struct GameDetailView: View {
             .aspectRatio(contentMode: .fit)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
+            .teamLink(HomeFeed.opponentLinkTeam(of: game, league: team.league), size: size)
         }
     }
 

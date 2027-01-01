@@ -196,6 +196,7 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
         }
         .sheet(item: $heroGame) { game in
             GameDetailView(game: game, team: team)
+                .teamLinksCloseSheet()
                 .zoomTransition(sourceID: game.id, in: heroZoom)
         }
         // `Home` mounts only the selected team's page, so this runs — and
@@ -236,6 +237,7 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
         }
         .sheet(item: $requestedPlayer) { player in
             PlayerDetailView(player: player, team: team)
+                .teamLinksCloseSheet()
         }
     }
 }
@@ -258,6 +260,7 @@ extension TeamHomeContent {
                 PlayerCard(player: player, state: model.sort, league: team.league, team: team)
             } detail: { player in
                 PlayerDetailView(player: player, team: team)
+                    .teamLinksCloseSheet()
             } filterMenu: {
                 RosterFilterMenu(model: model, entries: team.league.descriptor.rosterFilters)
             }
@@ -277,6 +280,7 @@ extension TeamHomeContent {
             )
         } detail: { game in
             GameDetailView(game: game, team: team)
+                .teamLinksCloseSheet()
         }
     }
 }

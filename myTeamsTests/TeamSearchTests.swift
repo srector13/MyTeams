@@ -189,7 +189,7 @@ struct ClubSearchTests {
     @Test("4. A league with no club elsewhere searches exactly as before", arguments: ["a", "kansas", "new york", "chiefs", "zzz"])
     func nflUnchanged(_ query: String) throws {
         let nfl = try teams("nfl_teams", league: .nfl)
-        let before = nfl.filter { TeamSearch.matches($0, query: query) }
+        let before = TeamSearch.ranked(nfl.filter { TeamSearch.matches($0, query: query) }, query: query)
         let clubs = TeamSearch.localClubs(in: [.nfl: nfl], query: query, current: nil)
         #expect(clubs.map { $0.canonical } == before)
         #expect(TeamSearch.canonicalClubs(from: nfl) == nfl)
@@ -278,7 +278,7 @@ struct ClubSearchTests {
         #expect(TeamSearch.clubCount([]) == 0)
     }
 
-    @Test("12. The domestic league is canonical whatever the order; cups are listed last")
+    @Test("12. The league is canonical whatever the order; cups are listed last; two leagues are two clubs")
     func canonicalChoice() {
         let ucl = team(.championsLeague, "500", displayName: "Club", shortName: "Club", abbreviation: "CLB", location: "")
         let europa = team(.soccer("uefa.europa"), "500", displayName: "Club", shortName: "Club", abbreviation: "CLB", location: "")
@@ -290,18 +290,68 @@ struct ClubSearchTests {
 
         #expect(TeamSearch.canonicalClubs(from: [ucl, ligue1]).map { $0.id } == [ligue1.id])
         #expect(TeamSearch.canonicalClubs(from: [ligue1, ucl]).map { $0.id } == [ligue1.id])
-        // Two leagues, which cannot happen today: the shorter path, then
-        // the first alphabetically, never the order loaded.
+        // Two leagues under one id are two clubs, in the order found; the
+        // cup goes with the first of them whose teams play in it.
         let pair = TeamSearch.clubGroups(from: [ucl, ligue1, laLiga])
-        #expect(pair.map { $0.id } == [laLiga.id])
-        #expect(TeamSearch.clubGroups(from: [ucl, laLiga, ligue1]).map { $0.id } == [laLiga.id])
-        // Leagues before cups; leagues the picker does not list are left out.
-        #expect(pair.first?.otherLeagues == [LeagueID.ligue1, .championsLeague])
+        #expect(pair.map { $0.id } == [ligue1.id, laLiga.id])
+        #expect(pair.first?.otherLeagues == [LeagueID.championsLeague])
+        #expect(pair.last?.otherLeagues.isEmpty == true)
+        #expect(TeamSearch.clubGroups(from: [ucl, laLiga, ligue1]).map { $0.id } == [laLiga.id, ligue1.id])
+        // Leagues the picker does not list are left out.
         #expect(TeamSearch.clubGroups(from: [europa, laLiga]).first?.otherLeagues.isEmpty == true)
         // Only cups: the same rule picks one of them; the UCL is still listed.
         let cups = TeamSearch.clubGroups(from: [ucl, europa])
         #expect(cups.map { $0.id } == [europa.id])
         #expect(cups.first?.otherLeagues == [LeagueID.championsLeague])
+    }
+
+    @Test("14. Names the query starts come before names it is only found inside")
+    func kansasBeforeArkansas() {
+        let league = LeagueID.collegeFootball
+        let arkansas = team(league, "8", displayName: "Arkansas Razorbacks", shortName: "Razorbacks", abbreviation: "ARK", location: "Arkansas")
+        let arkansasState = team(league, "2032", displayName: "Arkansas State Red Wolves", shortName: "Red Wolves", abbreviation: "ARST", location: "Arkansas State")
+        let kansas = team(league, "2305", displayName: "Kansas Jayhawks", shortName: "Jayhawks", abbreviation: "KU", location: "Kansas")
+        let kansasState = team(league, "2306", displayName: "Kansas State Wildcats", shortName: "Wildcats", abbreviation: "KSU", location: "Kansas State")
+        let all = [arkansas, arkansasState, kansas, kansasState]
+
+        let clubs = TeamSearch.localClubs(in: [league: all], query: "Kansas", current: nil)
+        #expect(clubs.map { $0.id } == [kansas.id, kansasState.id, arkansas.id, arkansasState.id])
+        // A word inside the name counts as a start: "state", "jayhawks".
+        #expect(TeamSearch.startsName(kansasState, query: "state"))
+        #expect(TeamSearch.startsName(kansas, query: " jay"))
+        #expect(!TeamSearch.startsName(arkansas, query: "kansas"))
+        // Nothing is dropped, and an empty query keeps the order given.
+        #expect(TeamSearch.ranked(all, query: "kansas").count == all.count)
+        #expect(TeamSearch.ranked(all, query: "") == all)
+    }
+
+    @MainActor
+    @Test("13. A college's men's and women's teams share an ESPN id, and are two rows followed apart")
+    func mensAndWomensAreTwoTeams() throws {
+        let mensLeague = LeagueID(sport: "basketball", league: "mens-college-basketball")
+        let men = team(mensLeague, "2305", displayName: "Kansas Jayhawks", shortName: "Jayhawks", abbreviation: "KU", location: "Kansas")
+        let women = team(.womensCollegeBasketball, "2305", displayName: "Kansas Jayhawks", shortName: "Jayhawks", abbreviation: "KU", location: "Kansas")
+        let football = team(.collegeFootball, "2305", displayName: "Kansas Jayhawks", shortName: "Jayhawks", abbreviation: "KU", location: "Kansas")
+
+        let clubs = TeamSearch.localClubs(
+            in: [mensLeague: [men], .womensCollegeBasketball: [women], .collegeFootball: [football]],
+            query: "kansas",
+            current: nil
+        )
+        #expect(clubs.map { $0.id } == [men.id, women.id, football.id])
+        #expect(clubs.allSatisfy { $0.otherLeagues.isEmpty && $0.members.count == 1 })
+        #expect(TeamSearch.clubCount([men, women]) == 2)
+        #expect(!TeamSearch.isSameClub(mensLeague, .womensCollegeBasketball))
+        #expect(!TeamSearch.isSameClub(.nba, .wnba))
+        #expect(TeamSearch.isSameClub(.bundesliga, .championsLeague))
+
+        // Following the men's team says nothing about the women's.
+        let store = try makeStore(following: [men.id])
+        #expect(store.followedClubIDs(of: women).isEmpty)
+        store.toggleClub(women)
+        #expect(store.teamIDs == [men.id, women.id])
+        store.toggleClub(men)
+        #expect(store.teamIDs == [women.id])
     }
 }
 
