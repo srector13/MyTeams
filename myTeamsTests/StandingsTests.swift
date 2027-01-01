@@ -767,3 +767,190 @@ struct StandingsSeasonTests {
             == "https://site.api.espn.com/apis/site/v2/sports/football/college-football/rankings")
     }
 }
+
+/// The whole league in one table (`Standings.overallGroup`), which a team
+/// page's Standings card switches to from the team's own table
+/// (`StandingsScope`, `StandingsOverall`).
+@Suite("Overall standings")
+struct OverallStandingsTests {
+    private func entry(
+        _ id: String,
+        wins: Int,
+        losses: Int,
+        ties: Int = 0,
+        points: Int? = nil,
+        goalDifference: String = "",
+        note: String = "",
+        clincher: String = "",
+        format: Record.Format = .winLoss
+    ) -> StandingsEntry {
+        StandingsEntry(
+            teamID: id, name: "Team \(id)", shortName: id, abbreviation: id, logoURL: nil,
+            record: Record(wins: wins, losses: losses, ties: ties, points: points, format: format),
+            rank: nil, gamesBehind: "9", conferenceRecord: "", goalDifference: goalDifference,
+            streak: "", note: note, noteColorHex: note.isEmpty ? "" : "81D6AC", clincher: clincher
+        )
+    }
+
+    private func table(_ id: String, _ entries: [StandingsEntry]) -> StandingsGroup {
+        StandingsGroup(id: id, name: id, abbreviation: id, entries: entries)
+    }
+
+    @Test("The NBA's two conferences merge into one table of thirty, best record first, each team once")
+    func nbaOverall() throws {
+        let nba = try standings("nba_standings", .nba)
+        let overall = try #require(nba.overallGroup(named: "NBA"))
+        #expect(overall.id == Standings.overallGroupID)
+        #expect(overall.name == "NBA")
+        #expect(overall.entries.count == 30)
+        #expect(Set(overall.entries.map(\.teamID)).count == 30)
+        #expect(overall.entries.map(\.rank) == Array(1...30).map(Optional.some))
+        let percentages = overall.entries.map(\.winningPercentage)
+        #expect(percentages == percentages.sorted(by: >))
+        // Games behind are behind this table's leader.
+        #expect(overall.entries.first?.gamesBehind == "-")
+        let leader = try #require(overall.entries.first?.record)
+        for entry in overall.entries {
+            #expect(entry.gamesBehind == StandingsEntry.gamesBehind(entry.record, leader: leader))
+        }
+        // The team's own table is untouched.
+        #expect(nba.groups.count == 2)
+        #expect(overall.shortTitle(kind: nba.kind, leagueName: "NBA") == "NBA")
+    }
+
+    @Test("Hockey's overall table goes by points, and keeps no games behind")
+    func nhlOverall() throws {
+        let nhl = try standings("nhl_standings", .nhl)
+        let overall = try #require(nhl.overallGroup(named: "NHL"))
+        #expect(overall.entries.count == 32)
+        let points = overall.entries.map { $0.record.points ?? -1 }
+        #expect(points == points.sorted(by: >))
+        #expect(overall.entries.allSatisfy { $0.gamesBehind.isEmpty })
+    }
+
+    @Test("One table, a poll, or a league too large for one table has no overall table")
+    func noOverall() throws {
+        #expect(try standings("epl_standings", .premierLeague).overallGroup(named: "Premier League") == nil)
+        let polls = parseRankings(from: try Fixture.json("ncaaf_rankings"), league: .collegeFootball)
+        #expect(polls.overallGroup(named: "NCAA Football") == nil)
+        #expect(Standings.empty.overallGroup(named: "None") == nil)
+
+        let east = (0..<40).map { entry("E\($0)", wins: $0, losses: 40 - $0) }
+        let west = (0..<40).map { entry("W\($0)", wins: $0, losses: 40 - $0) }
+        let large = Standings(kind: .records, seasonDisplayName: "2026", groups: [table("East", east), table("West", west)])
+        #expect(large.overallGroup(named: "All") == nil)
+        let fits = Standings(kind: .records, seasonDisplayName: "2026", groups: [table("East", Array(east.prefix(32))), table("West", Array(west.prefix(32)))])
+        #expect(fits.overallGroup(named: "All")?.entries.count == Standings.overallTableLimit)
+        // A table with no rows is nothing to merge.
+        let lone = Standings(kind: .records, seasonDisplayName: "2026", groups: [table("East", east), table("West", [])])
+        #expect(lone.overallGroup(named: "All") == nil)
+    }
+
+    @Test("Records go by winning percentage, a tie counting half, then wins, losses and name")
+    func recordOrder() {
+        let best = entry("A", wins: 10, losses: 2)
+        let tied = entry("B", wins: 9, losses: 2, ties: 1)
+        let fewer = entry("C", wins: 5, losses: 1)
+        let same = entry("D", wins: 10, losses: 2)
+        let unplayed = entry("E", wins: 0, losses: 0)
+        let winless = entry("F", wins: 0, losses: 3)
+        #expect(StandingsEntry.isAheadOverall(best, tied))
+        #expect(!StandingsEntry.isAheadOverall(tied, best))
+        // The same percentage: the more wins.
+        #expect(StandingsEntry.isAheadOverall(best, fewer))
+        // Level on everything: by name, either way round.
+        #expect(StandingsEntry.isAheadOverall(best, same))
+        #expect(!StandingsEntry.isAheadOverall(same, best))
+        // No games yet sits above no wins.
+        #expect(StandingsEntry.isAheadOverall(unplayed, winless))
+        #expect(tied.winningPercentage == 9.5 / 12)
+        #expect(unplayed.winningPercentage == 0)
+
+        let merged = Standings(kind: .records, seasonDisplayName: "", groups: [table("One", [winless, tied, same]), table("Two", [fewer, unplayed, best])])
+        #expect(merged.overallGroup(named: "All")?.entries.map(\.teamID) == ["A", "D", "C", "B", "E", "F"])
+    }
+
+    @Test("A points table goes by points, then goal difference, then wins")
+    func pointsOrder() {
+        let top = entry("A", wins: 5, losses: 0, points: 15, goalDifference: "+9", format: .winDrawLossPoints)
+        let second = entry("B", wins: 4, losses: 0, ties: 3, points: 15, goalDifference: "+4", format: .winDrawLossPoints)
+        let third = entry("C", wins: 4, losses: 1, ties: 2, points: 14, goalDifference: "+12", format: .winDrawLossPoints)
+        let negative = entry("D", wins: 4, losses: 1, ties: 2, points: 14, goalDifference: "-3", format: .winDrawLossPoints)
+        let east = table("Eastern Conference", [negative, top])
+        let west = table("Western Conference", [third, second])
+        let mls = Standings(kind: .pointsTable, seasonDisplayName: "2026", groups: [east, west])
+        let overall = mls.overallGroup(named: "MLS")
+        #expect(overall?.entries.map(\.teamID) == ["A", "B", "C", "D"])
+        #expect(overall?.entries.allSatisfy { $0.gamesBehind.isEmpty } == true)
+
+        // A conference's caption and the switch name the conference; the
+        // overall table takes the league's name.
+        #expect(StandingsOverall.groupTitle(west, in: mls) == "Western Conference")
+        #expect(StandingsOverall.groupLabel(west, in: mls, leagueName: "MLS") == "West")
+        #expect(overall?.title(kind: .pointsTable, leagueName: "MLS") == "MLS")
+        let one = Standings(kind: .pointsTable, seasonDisplayName: "2026", groups: [east])
+        #expect(StandingsOverall.groupTitle(east, in: one) == nil)
+    }
+
+    @Test("Games behind are written as a table writes them")
+    func gamesBehind() {
+        let leader = Record(wins: 10, losses: 2, format: .winLoss)
+        #expect(StandingsEntry.gamesBehind(leader, leader: leader) == "-")
+        #expect(StandingsEntry.gamesBehind(Record(wins: 8, losses: 4, format: .winLoss), leader: leader) == "2")
+        #expect(StandingsEntry.gamesBehind(Record(wins: 9, losses: 4, format: .winLoss), leader: leader) == "1.5")
+        #expect(StandingsEntry.gamesBehind(Record(wins: 9, losses: 2, format: .winLoss), leader: leader) == "0.5")
+        // A better percentage on fewer games is never behind.
+        #expect(StandingsEntry.gamesBehind(Record(wins: 11, losses: 2, format: .winLoss), leader: leader) == "-")
+        let points = Record(wins: 5, losses: 0, points: 15, format: .winDrawLossPoints)
+        #expect(StandingsEntry.gamesBehind(points, leader: points) == nil)
+    }
+
+    @Test("A row moved to the overall table keeps its clincher and loses its zone")
+    func placedRows() {
+        let clinched = entry("A", wins: 10, losses: 2, note: "Playoffs", clincher: "x")
+        let moved = clinched.placed(rank: 3, gamesBehind: "1.5")
+        #expect(moved.rank == 3)
+        #expect(moved.gamesBehind == "1.5")
+        #expect(moved.clincher == "x")
+        #expect(moved.note.isEmpty && moved.noteColorHex.isEmpty)
+        #expect(moved.record == clinched.record && moved.teamID == "A" && moved.name == clinched.name)
+    }
+
+    @Test("A professional league's overall view is its merged table; a college league's is its poll")
+    func overallView() throws {
+        let nba = try standings("nba_standings", .nba)
+        let merged = try #require(StandingsOverall.make(standings: nba, poll: nil, league: .nba))
+        #expect(merged.label == "Overall")
+        #expect(merged.kind == nba.kind)
+        #expect(merged.group.entries.count == 30)
+        #expect(merged.menuTitle == "Overall (NBA)")
+        let east = try #require(nba.groups.first)
+        #expect(StandingsOverall.groupTitle(east, in: nba) == nil)
+        #expect(StandingsOverall.groupLabel(east, in: nba, leagueName: "NBA") == east.shortTitle(kind: nba.kind, leagueName: "NBA"))
+
+        // Too many teams for one table: the poll, when there is one.
+        let east40 = (0..<40).map { entry("E\($0)", wins: $0, losses: 40 - $0) }
+        let west40 = (0..<40).map { entry("W\($0)", wins: $0, losses: 40 - $0) }
+        let college = Standings(kind: .records, seasonDisplayName: "2026", groups: [table("Big 12", east40), table("SEC", west40)])
+        let polls = parseRankings(from: try Fixture.json("ncaaf_rankings"), league: .collegeFootball)
+        let poll = try #require(StandingsOverall.make(standings: college, poll: polls, league: .collegeFootball))
+        #expect(poll.label == "Top 25")
+        #expect(poll.kind == .rankings)
+        #expect(poll.group == polls.groups.first)
+        #expect(StandingsOverall.make(standings: college, poll: nil, league: .collegeFootball) == nil)
+
+        // One table, or standings that are already a poll: nothing to switch to.
+        let epl = try standings("epl_standings", .premierLeague)
+        #expect(StandingsOverall.make(standings: epl, poll: polls, league: .premierLeague) == nil)
+        #expect(StandingsOverall.make(standings: polls, poll: polls, league: .collegeFootball) == nil)
+    }
+
+    @Test("The card's choice is kept under one key, the team's own table first")
+    func scope() {
+        #expect(StandingsScope.allCases == [.group, .overall])
+        #expect(StandingsScope(rawValue: "overall") == .overall)
+        #expect(StandingsScope(rawValue: "") == nil)
+        #expect(StandingsScope.storageKey == "standings.scope")
+    }
+}
+
