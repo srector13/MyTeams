@@ -408,6 +408,10 @@ private struct HomeDashboard: View {
                     lowPower: settings.lowPower
                 )
             )
+            // Drawn past the page's frame, never sized past it, as on a
+            // team's page (`TeamPageBody`): a hero taller than the screen
+            // must not push the page up under the bar.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
 
             ScrollView(.vertical) {
                 VStack(spacing: 0) {

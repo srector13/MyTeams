@@ -232,10 +232,15 @@ final class myTeamsUITests: XCTestCase {
     /// left stored (`FavoritesStore.launchFavoritesKey`, read by Debug
     /// builds; iCloud is left out of the run).
     @MainActor
-    private func launch(following favorites: String = bundledTeams, environment: [String: String] = [:]) -> XCUIApplication {
+    private func launch(
+        following favorites: String = bundledTeams,
+        environment: [String: String] = [:],
+        arguments: [String] = []
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["MYTEAMS_FAVORITES"] = favorites
         app.launchEnvironment.merge(environment) { _, new in new }
+        app.launchArguments += arguments
         app.launch()
         return app
     }
@@ -420,6 +425,37 @@ final class myTeamsUITests: XCTestCase {
         }
         assertInHero("back at the top")
         XCTAssertEqual(header.label, name)
+    }
+
+    /// At the larger text sizes the hero is taller, and the page still
+    /// opens with it under the navigation bar: the team colour's ground
+    /// behind a tall hero is taller than the screen, and once sized the
+    /// page past it, which slid the hero up under the bar and the status
+    /// bar. Every favorite's page, as the heroes differ in height.
+    @MainActor
+    func testTeamPageOpensUnderBarAtLargeText() throws {
+        for size in ["UICTContentSizeCategoryXXXL", "UICTContentSizeCategoryAccessibilityXL"] {
+            let app = launch(arguments: ["-UIPreferredContentSizeCategoryName", size])
+            let first = teamTabs(app).firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 10), "No team's tab in the bar at \(size).")
+            let count = min(teamTabs(app).count, 4)
+            for index in 0..<count {
+                let tab = pinnedTab(teamTabs(app).element(boundBy: index), in: app)
+                for _ in 0..<3 where !tab.isSelected {
+                    tab.tap()
+                    _ = tab.wait(for: \.isSelected, toEqual: true, timeout: 3)
+                }
+                let header = app.descendants(matching: .any)["teamPage.header"].firstMatch
+                XCTAssertTrue(header.waitForExistence(timeout: 10), "No header on team \(index + 1) at \(size).")
+                let bar = app.navigationBars.firstMatch
+                XCTAssertTrue(bar.waitForExistence(timeout: 5))
+                XCTAssertGreaterThanOrEqual(
+                    header.frame.minY, bar.frame.maxY,
+                    "Team \(index + 1)'s name opens under the bar at \(size)."
+                )
+            }
+            app.terminate()
+        }
     }
 
     /// At rest a team page's bar holds only its buttons: no title, which
