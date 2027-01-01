@@ -1,10 +1,14 @@
-// App icon generator. Renders every theme's icon (light, dark, tinted) as 1024 px PNGs with Playwright:
-//   node scripts/app-icon/generate.js <outDir> [A|B|C] [theme,theme]
-// A is the shipped design; B and C are the alternatives it was chosen over.
+// myTeams app icons. Renders with Playwright (Chromium):
+//   node scripts/app-icon/generate.js themes <outDir>            every theme: <theme>-light|dark|tinted.png, 1024 px
+//   node scripts/app-icon/generate.js teams <outDir> <pairs.json> team icons: <FIELD>-<LANES>.png, 1024 px
+//
+// The art is the designer's mark on a field lit from above. Every gradient
+// runs straight down, so each row of the field is one colour: the icons
+// compress to a fraction of what a radial glow costs in the app's bundle.
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 
-// ---- OKLCH helpers (as the app's TeamColors) ----
+// ---- OKLCH (as the app's TeamColors) ----
 const lin = c => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 const enc = c => { c = Math.min(Math.max(c, 0), 1); return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; };
 function toOKLCH(hex) {
@@ -30,12 +34,26 @@ function fromOKLCH({ l, c, h }) {
     -0.0041960863 * L - 0.7034186147 * M + 1.7076147010 * S];
   return '#' + rgb.map(x => Math.round(enc(x) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
 }
-const shift = (hex, dl, cs = 1) => { const o = toOKLCH(hex); return fromOKLCH({ l: Math.min(Math.max(o.l + dl, 0), 1), c: o.c * cs, h: o.h }); };
-const atL = (hex, l, cmax = 1) => { const o = toOKLCH(hex); return fromOKLCH({ l, c: Math.min(o.c, cmax), h: o.h }); };
+// A blue moved lighter or darker at a fixed OKLCH hue drifts to violet once
+// sRGB clips it. Blues are turned a few degrees toward cyan as they move,
+// so a blue field stays blue from its top to its foot.
+function shade(hex, dl) {
+  const o = toOKLCH(hex);
+  let h = o.h;
+  if (o.c > 0.04 && h > 245 && h < 285) h -= Math.min(Math.abs(dl) * 70, 12) * (1 - Math.abs(h - 265) / 40);
+  return fromOKLCH({ l: Math.min(Math.max(o.l + dl, 0), 1), c: o.c, h });
+}
+const mixHex = (a, b, t) => '#' + [0, 1, 2].map(i => {
+  const x = parseInt(a.replace('#', '').substr(i * 2, 2), 16), y = parseInt(b.replace('#', '').substr(i * 2, 2), 16);
+  return Math.round(x + (y - x) * t).toString(16).padStart(2, '0');
+}).join('').toUpperCase();
+function luminance(hex) { const v = parseInt(hex.replace('#', ''), 16); return 0.2126 * lin((v >> 16 & 255) / 255) + 0.7152 * lin((v >> 8 & 255) / 255) + 0.0722 * lin((v & 255) / 255); }
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
-// ---- Themes: the designer's palettes (BrandTheme.swift) ----
+// ---- Themes: the designer's palettes (BrandTheme.swift). Classic is the
+// brand blue, a truer blue than cobalt's. ----
 const THEMES = {
-  classic:  { bg: '#2443F2', lanesDark: '#5673FF', ink: '#FFFFFF' },
+  classic:  { bg: '#0B5CE0', lanesDark: '#4C8DF6', ink: '#FFFFFF' },
   cobalt:   { bg: '#2443F2', lanesDark: '#5673FF', ink: '#FFFFFF' },
   sky:      { bg: '#168FE0', lanesDark: '#5CC0FF', ink: '#FFFFFF' },
   teal:     { bg: '#0E8F84', lanesDark: '#2DD4BF', ink: '#FFFFFF' },
@@ -48,110 +66,76 @@ const THEMES = {
   graphite: { bg: '#F2F2F5', lanesDark: '#9698A6', ink: '#0E1016', lanesLight: '#A9ABB8' },
 };
 
-// ---- The mark, on the designer's 1024 grid ----
-// Three lanes: concentric arches round (328,446) and (696,446), stroke 34.
+// ---- The mark, on the designer's 1024 grid: three lanes, concentric
+// arches round (328,446) and (696,446), each 34 wide; the tee between. ----
 const RADII = [157, 103, 49];
 const laneSide = (r, side) => side < 0
   ? `M ${328 - r} 751 V 446 A ${r} ${r} 0 0 1 328 ${446 - r}`
   : `M 696 ${446 - r} A ${r} ${r} 0 0 1 ${696 + r} 446 V 751`;
 const bars = RADII.map(r => `<rect x="328" y="${446 - r - 17}" width="368" height="34"/>`).join('');
 const stems = [441, 495, 549].map(x => `<rect x="${x}" y="380" width="34" height="371"/>`).join('');
-
-function mark({ lanes, laneOpacity, tee, teeFill }) {
-  const ls = RADII.map((r, i) =>
-    `<path d="${laneSide(r, -1)}" stroke="${lanes}" stroke-opacity="${laneOpacity[i]}" stroke-width="34" fill="none"/>` +
-    `<path d="${laneSide(r, 1)}" stroke="${lanes}" stroke-opacity="${laneOpacity[i]}" stroke-width="34" fill="none"/>`).join('');
-  return `<g>${ls}</g><g fill="${teeFill || tee}">${bars}${stems}</g>`;
+// `lanes`: one colour and an opacity per lane, outermost first.
+function mark(lanes, tee) {
+  const ls = RADII.map((r, i) => [-1, 1].map(side =>
+    `<path d="${laneSide(r, side)}" stroke="${lanes[i].color}" stroke-opacity="${lanes[i].opacity}" stroke-width="34" fill="none"/>`).join('')).join('');
+  return `<g>${ls}</g><g fill="${tee}">${bars}${stems}</g>`;
 }
+// Glass lanes: one ink, three strengths, faintest outermost.
+const glass = (color, strengths) => strengths.map(opacity => ({ color, opacity }));
+// Coloured lanes: solid, a shade deeper toward the outside, so a second
+// team colour never mixes with the field into a third.
+const solid = color => [-0.07, -0.035, 0].map(dl => ({ color: shade(color, dl), opacity: 1 }));
 
-function svg(theme, mode, concept) {
-  const t = THEMES[theme];
-  const darkInk = t.ink !== '#FFFFFF';            // gold, graphite: dark tee on a light field
-  const isGraphite = theme === 'graphite';
-  let defs = '', body = '';
-  const S = 1024;
+const field = stops => `<linearGradient id="field" x1="0" y1="0" x2="0" y2="1">${stops.map(([at, c]) => `<stop offset="${at}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+const frame = (defs, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>${defs}</defs><rect width="1024" height="1024" fill="url(#field)"/>${body}</svg>`;
+
+function themeSVG(theme, mode) {
+  const t = THEMES[theme], darkInk = t.ink !== '#FFFFFF', isGraphite = theme === 'graphite';
   if (mode === 'light') {
-    // The hero's field: the theme colour lit from above, deeper at its foot.
-    const top = shift(t.bg, isGraphite ? 0.02 : 0.05), foot = shift(t.bg, isGraphite ? -0.10 : -0.16);
-    const glow = isGraphite ? '#FFFFFF' : atL(t.bg, 0.93, 0.09);
-    // Light lanes on every colour; on graphite's pale field, the designer's grey.
-    const lanes = isGraphite ? t.lanesLight : '#FFFFFF';
-    const laneOpacity = isGraphite ? [0.55, 0.75, 0.95] : darkInk ? [0.46, 0.66, 0.88] : [0.38, 0.56, 0.78];
-    defs = `
-      <linearGradient id="field" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${foot}"/>
-      </linearGradient>
-      <radialGradient id="glow" cx="0.5" cy="0.36" r="0.62">
-        <stop offset="0" stop-color="${glow}" stop-opacity="${isGraphite ? 0.9 : 0.55}"/>
-        <stop offset="0.55" stop-color="${glow}" stop-opacity="${isGraphite ? 0.3 : 0.14}"/>
-        <stop offset="1" stop-color="${glow}" stop-opacity="0"/>
-      </radialGradient>
-      <linearGradient id="tee" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="${darkInk ? '#1B1E28' : '#FFFFFF'}"/>
-        <stop offset="1" stop-color="${darkInk ? '#0E1016' : atL(t.bg, 0.93, 0.03)}"/>
-      </linearGradient>
-      <filter id="lift" x="-20%" y="-20%" width="140%" height="150%">
-        <feGaussianBlur in="SourceAlpha" stdDeviation="20"/><feOffset dy="22"/>
-        <feComponentTransfer><feFuncA type="linear" slope="${darkInk ? 0.22 : 0.30}"/></feComponentTransfer>
-        <feFlood flood-color="${shift(t.bg, -0.42)}" result="c"/><feComposite in="c" in2="SourceAlpha" operator="in"/>
-      </filter>`;
-    body = `<rect width="${S}" height="${S}" fill="url(#field)"/><rect width="${S}" height="${S}" fill="url(#glow)"/>`;
-    const shadowColor = shift(t.bg, -0.45);
-    const m = mark({ lanes, laneOpacity, tee: t.ink, teeFill: 'url(#tee)' });
-    if (concept === 'B') {
-      // The page rising under the hero.
-      body += `<path d="M0 ${S} V 760 Q 0 650 110 650 H 914 Q 1024 650 1024 760 V ${S} Z" fill="#FFFFFF" fill-opacity="0.16"/>`;
-    }
-    if (concept === 'C') {
-      body += `<rect x="112" y="112" width="800" height="800" rx="200" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="3"/>`;
-    }
-    body += `<g style="filter: drop-shadow(0 22px 26px ${shadowColor}66)">${m}</g>`;
-  } else if (mode === 'dark') {
-    // Night: the page's near-black, lit from behind the mark in the theme's light.
-    const base = '#0E1016', lift = '#181B26';
-    const glow = t.lanesDark;
-    defs = `
-      <linearGradient id="field" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="${lift}"/><stop offset="1" stop-color="${base}"/>
-      </linearGradient>
-      <radialGradient id="glow" cx="0.5" cy="0.44" r="0.6">
-        <stop offset="0" stop-color="${glow}" stop-opacity="${isGraphite ? 0.28 : 0.46}"/>
-        <stop offset="0.5" stop-color="${glow}" stop-opacity="${isGraphite ? 0.08 : 0.14}"/>
-        <stop offset="1" stop-color="${glow}" stop-opacity="0"/>
-      </radialGradient>
-      <linearGradient id="tee" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="${atL(glow, 0.9, 0.04)}"/>
-      </linearGradient>`;
-    body = `<rect width="${S}" height="${S}" fill="url(#field)"/><rect width="${S}" height="${S}" fill="url(#glow)"/>`;
-    if (concept === 'B') {
-      body += `<path d="M0 ${S} V 760 Q 0 650 110 650 H 914 Q 1024 650 1024 760 V ${S} Z" fill="#FFFFFF" fill-opacity="0.06"/>`;
-    }
-    if (concept === 'C') {
-      body += `<rect x="112" y="112" width="800" height="800" rx="200" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="3"/>`;
-    }
-    const m = mark({ lanes: glow, laneOpacity: [0.62, 0.82, 1], tee: '#FFFFFF', teeFill: 'url(#tee)' });
-    body += `<g style="filter: drop-shadow(0 18px 28px #00000080)">${m}</g>`;
-  } else {
-    // Tinted: greys on black; the system lays the tint over it.
-    defs = `
-      <radialGradient id="glow" cx="0.5" cy="0.44" r="0.6">
-        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-      </radialGradient>`;
-    body = `<rect width="${S}" height="${S}" fill="#000000"/><rect width="${S}" height="${S}" fill="url(#glow)"/>`;
-    body += mark({ lanes: '#FFFFFF', laneOpacity: [0.38, 0.55, 0.75], tee: '#FFFFFF' });
+    // Lit from above: lightest a third of the way down, behind the mark's head.
+    const stops = isGraphite
+      ? [[0, '#FAFAFC'], [0.32, '#FFFFFF'], [1, shade(t.bg, -0.09)]]
+      : [[0, shade(t.bg, 0.07)], [0.32, shade(t.bg, 0.09)], [1, shade(t.bg, -0.15)]];
+    const lanes = isGraphite ? glass(t.lanesLight, [0.55, 0.75, 0.95]) : glass('#FFFFFF', darkInk ? [0.46, 0.66, 0.88] : [0.38, 0.56, 0.78]);
+    return frame(field(stops), mark(lanes, t.ink));
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}"><defs>${defs}</defs>${body}</svg>`;
+  if (mode === 'dark') {
+    // Night: the page's near-black, the theme's light falling from above.
+    const base = '#0E1016', k = isGraphite ? 0.10 : 0.20;
+    const stops = [[0, mixHex(base, t.lanesDark, k * 0.7)], [0.34, mixHex(base, t.lanesDark, k)], [1, base]];
+    return frame(field(stops), mark(glass(t.lanesDark, [0.62, 0.82, 1]), '#FFFFFF'));
+  }
+  // Tinted: greys on black; the system lays its tint over it.
+  return frame(field([[0, '#000000'], [1, '#000000']]), mark(glass('#FFFFFF', [0.38, 0.55, 0.75]), '#FFFFFF'));
 }
 
-(async () => {
-  const out = process.argv[2], concept = process.argv[3] || 'A';
-  const themes = (process.argv[4] || Object.keys(THEMES).join(',')).split(',');
+// A team's icon: its colour as the field, its second colour as the lanes.
+function teamSVG(fieldHex, lanesHex) {
+  const f = '#' + fieldHex, l = '#' + lanesHex, pale = toOKLCH(f).l > 0.82, black = toOKLCH(f).l < 0.18;
+  const stops = pale ? [[0, shade(f, -0.01)], [0.32, f], [1, shade(f, -0.10)]]
+    : black ? [[0, shade(f, 0.10)], [0.32, shade(f, 0.13)], [1, f]]
+    : [[0, shade(f, 0.055)], [0.32, shade(f, 0.075)], [1, shade(f, -0.13)]];
+  const tee = contrast(f, '#FFFFFF') >= 2.2 ? '#FFFFFF' : '#0E1016';
+  const ink = lanesHex === 'FFFFFF' || lanesHex === '0E1016';
+  return frame(field(stops), mark(ink ? glass(l, [0.40, 0.58, 0.80]) : solid(l), tee));
+}
+
+module.exports = { THEMES, themeSVG, teamSVG, shade, toOKLCH };
+if (require.main === module) (async () => {
+  const [mode, out, arg] = process.argv.slice(2);
   fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1024, height: 1024 }, deviceScaleFactor: 1 });
-  for (const theme of themes) for (const mode of ['light', 'dark', 'tinted']) {
-    await page.setContent(`<html><body style="margin:0;background:#000">${svg(theme, mode, concept)}</body></html>`);
-    await page.screenshot({ path: path.join(out, `${theme}-${mode}.png`), clip: { x: 0, y: 0, width: 1024, height: 1024 }, omitBackground: false });
+  const render = async (svg, name) => {
+    await page.setContent(`<html><body style="margin:0;background:#000">${svg}</body></html>`);
+    await page.screenshot({ path: path.join(out, name), clip: { x: 0, y: 0, width: 1024, height: 1024 } });
+  };
+  if (mode === 'themes') {
+    for (const theme of Object.keys(THEMES)) for (const m of ['light', 'dark', 'tinted']) await render(themeSVG(theme, m), `${theme}-${m}.png`);
+  } else if (mode === 'teams') {
+    for (const [f, l] of JSON.parse(fs.readFileSync(arg))) await render(teamSVG(f, l), `${f}-${l}.png`);
+  } else {
+    console.error('usage: generate.js themes <outDir> | teams <outDir> <pairs.json>'); process.exitCode = 1;
   }
   await browser.close();
 })();
