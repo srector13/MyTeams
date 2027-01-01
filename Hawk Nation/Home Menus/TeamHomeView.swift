@@ -8,8 +8,8 @@
 
 import SwiftUI
 
-/// One team's page: its hero, then its schedule, league standings, stat
-/// leaders, news and roster.
+/// One team's page: its hero, then its roster, schedule, league
+/// standings, stat leaders and news.
 ///
 /// Everything that differs between teams comes from the `TeamRef` and its
 /// league's `LeagueDescriptor`. The only branch is on the league's sport,
@@ -114,7 +114,7 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
     /// a requested sheet.
     @State private var isOnScreen = false
 
-    /// Regular width (an iPad) lays the sections out in two columns over
+    /// Regular width (an iPad) lays the sections out in two columns under
     /// the roster (T10).
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -140,10 +140,13 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
 
     var body: some View {
         TeamHomeLayout {
-            // What's on and where the team stands first; who plays for
-            // it last, where a long roster can't push the rest down.
+            // Who plays for the team first, a rail one card tall, so a
+            // long roster pushes nothing down; then what's on and where
+            // the team stands.
+            roster
+
             if sizeClass == .regular {
-                // Two columns over the full-width roster (T10): what's on
+                // Two columns under the full-width roster (T10): what's on
                 // and where the team stands, then its leaders and stories.
                 // A rail in a column stops at the column's edge.
                 HStack(alignment: .top, spacing: Theme.Grid.x3) {
@@ -170,8 +173,6 @@ private struct TeamHomeContent<Player: PlayerSheetDescribing>: View {
 
                 NewsSection(model: model, teamColor: team.color)
             }
-
-            roster
         } header: {
             TeamPageHeader(
                 team: team,
