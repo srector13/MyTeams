@@ -595,8 +595,11 @@ final class GUIAuditScreenshotTests: XCTestCase {
                     .tap()
                 pause(5)
                 shot("hero-\(name)-crest-tapped")
-                // Home again: a second tap on its tab pops a pushed page.
-                if home.exists {
+                // Home again: the pushed page's back button.
+                if element("teamPage.follow", in: app).exists {
+                    app.navigationBars.buttons.firstMatch.tapIfExists()
+                    pause(2)
+                } else if home.exists {
                     home.tap()
                     pause(2)
                     shot("hero-\(name)-home-tab-tapped")
@@ -684,6 +687,11 @@ final class GUIAuditScreenshotTests: XCTestCase {
         let open = app.buttons["home.search"].firstMatch
         if !open.exists {
             tapTab(at: 0, in: app)
+            pause(2)
+        }
+        // A team's page still pushed over Home: back to Home itself.
+        for _ in 0..<3 where !open.exists {
+            app.navigationBars.buttons.firstMatch.tapIfExists()
             pause(2)
         }
         if open.waitForExistence(timeout: 5), open.isHittable {
