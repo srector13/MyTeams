@@ -5,21 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>myTeams: Privacy Policy and Legal</title>
 <meta name="description" content="What myTeams does with your data (nothing leaves your control), and whose names, logos and data it shows.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05080f">
+<link rel="icon" type="image/png" href="assets/brand/icon-64.png">
+<link rel="apple-touch-icon" href="assets/brand/icon-180.png">
 <style>
+  /* The same ink, blue and lit top edge as index.html. */
   :root {
-    --bg: #0b0b0f; --surface: #15151c; --border: #2c2c3a;
-    --text: #e8e8ea; --muted: #a8a8b4; --accent-strong: #8cc0ff; --max: 720px;
+    --bg: #05080f; --border: rgb(255 255 255 / 0.1);
+    --text: #f3f6fb; --muted: #a4afc0; --accent-strong: #8fc4ff; --max: 720px;
   }
   *, *::before, *::after { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body {
-    margin: 0; background: var(--bg); color: var(--text); line-height: 1.6;
+    margin: 0; color: var(--text); line-height: 1.6; -webkit-font-smoothing: antialiased;
+    background: radial-gradient(80% 360px at 50% 0%, rgb(11 92 224 / 0.45), transparent 72%) no-repeat, var(--bg);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
   a { color: var(--accent-strong); text-underline-offset: 0.18em; }
   :focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 3px; border-radius: 6px; }
   .wrap { max-width: var(--max); margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
-  h1 { font-size: 2rem; line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 0.25rem; }
+  h1 { font-size: clamp(2rem, 6vw, 3rem); font-weight: 800; line-height: 1.06; letter-spacing: -0.03em; margin: 0 0 0.5rem; }
+  .brand { display: inline-flex; align-items: center; gap: 12px; margin-bottom: 3rem; color: var(--text); font-weight: 800; text-decoration: none; }
+  .brand img { width: 32px; height: 32px; border-radius: 8px; }
   h2 { font-size: 1.25rem; line-height: 1.3; margin: 2.25rem 0 0.75rem; }
   p { margin: 0 0 1rem; }
   .updated { color: var(--muted); margin-bottom: 1.5rem; }
@@ -28,7 +36,7 @@
 </head>
 <body>
 <main class="wrap">
-  <p><a href="./">myTeams</a></p>
+  <a class="brand" href="./"><img src="assets/brand/icon-180.png" alt="" width="32" height="32"><span>myTeams</span></a>
   <h1>Privacy Policy and Legal</h1>
   <p class="updated">Last updated January 2027. The same text is in the app, under Settings, About, Legal &amp; Privacy.</p>
 

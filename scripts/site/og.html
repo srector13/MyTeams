@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- The link-preview image. Open at 1200 x 630 and capture it to
+     site/assets/og.jpg (see site/README.md). -->
+<html lang="en">
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #05080f; color: #f3f6fb;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body { position: relative; background:
+    radial-gradient(60% 80% at 20% 0%, rgb(11 92 224 / 0.75), transparent 70%),
+    radial-gradient(40% 60% at 95% 60%, rgb(227 24 55 / 0.28), transparent 70%), #05080f; }
+  .copy { position: absolute; left: 72px; top: 96px; width: 520px; }
+  .brand { display: flex; align-items: center; gap: 16px; font-size: 32px; font-weight: 800; }
+  .brand img { width: 64px; height: 64px; border-radius: 15px; }
+  h1 { margin: 56px 0 24px; font-size: 76px; line-height: 1; letter-spacing: -0.035em; font-weight: 800; }
+  p { margin: 0; font-size: 28px; line-height: 1.35; color: #b6c2d4; }
+  .phone { position: absolute; top: 56px; width: 270px; padding: 8px; border-radius: 46px;
+    background: linear-gradient(150deg, #3a404c, #0a0c11 38%, #181c24 70%, #2b303a);
+    box-shadow: 0 32px 64px -16px rgb(0 0 0 / 0.9), 0 40px 96px -32px rgb(var(--tint) / 0.8); }
+  .phone img { display: block; width: 100%; border-radius: 38px; }
+  .a { left: 620px; --tint: 0 81 186; transform: rotate(-4deg); }
+  .b { left: 880px; top: 112px; --tint: 227 24 55; transform: rotate(5deg); }
+</style>
+<div class="copy">
+  <div class="brand"><img src="../../site/assets/brand/icon-512.png" alt=""><span>myTeams</span></div>
+  <h1>Your teams. Every game. One screen.</h1>
+  <p>Free for iPhone and iPad. No account, no ads, no tracking.</p>
+</div>
+<div class="phone a"><img src="../../site/screenshots/home.webp" alt=""></div>
+<div class="phone b"><img src="../../site/screenshots/team-chiefs.webp" alt=""></div>
+</html>

@@ -2,177 +2,505 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="myTeams: an iOS sports app for every league. Live scores, no account, no ads, no tracking.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="myTeams: a free iPhone and iPad sports app. Your teams' next games, live scores, standings and news in each team's own colours. No account, no ads, no tracking.">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0b0b0f">
-<title>myTeams: every sport, no account</title>
-<link rel="icon" type="image/png" href="assets/brand/appicon-dark-1024.png">
-<link rel="apple-touch-icon" href="assets/brand/appicon-dark-1024.png">
+<meta name="theme-color" content="#05080f">
+<meta property="og:type" content="website">
+<meta property="og:title" content="myTeams: your teams, every game, one screen">
+<meta property="og:description" content="A free iPhone and iPad sports app. No account, no ads, no tracking.">
+<meta property="og:url" content="https://srector13.github.io/MyTeams/">
+<meta property="og:image" content="https://srector13.github.io/MyTeams/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<title>myTeams: your teams, every game, one screen</title>
+<link rel="icon" type="image/png" href="assets/brand/icon-64.png">
+<link rel="apple-touch-icon" href="assets/brand/icon-180.png">
 <style>
+  /* Spacing sits on an 8 px grid; radii nest (page 48, card 32, tile 16),
+     as in the app. Colours stay on the blue side of blue: no violet. */
   :root {
-    --bg: #0b0b0f; --surface: #15151c; --surface-2: #1d1d27; --border: #2c2c3a;
-    --text: #e8e8ea; --muted: #a8a8b4; --accent: #5aa2ff; --accent-strong: #8cc0ff;
-    --on-accent: #0b0b0f; --radius: 18px; --max: 1100px;
+    --bg: #05080f; --ink: #f3f6fb; --muted: #a4afc0; --faint: #6f7b8e;
+    --blue: #0b5ce0; --blue-lit: #5aa5ff; --sky: #8fc4ff;
+    --glass: rgb(255 255 255 / 0.055); --glass-strong: rgb(255 255 255 / 0.09);
+    --line: rgb(255 255 255 / 0.1); --shine: inset 0 1px 0 rgb(255 255 255 / 0.14);
+    --r-page: 48px; --r-card: 32px; --r-tile: 16px;
+    --max: 1160px; --gutter: 24px;
+    --display: clamp(2.5rem, 7.2vw, 4.75rem);
+    --title: clamp(1.875rem, 4.2vw, 3rem);
+    --body: 1.0625rem;
   }
   *, *::before, *::after { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 88px; }
   body {
-    margin: 0; background: var(--bg); color: var(--text); line-height: 1.6;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    margin: 0; background: var(--bg); color: var(--ink); font-size: var(--body); line-height: 1.55;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased; overflow-x: clip;
   }
-  img { max-width: 100%; height: auto; }
-  a { color: var(--accent-strong); text-underline-offset: 0.18em; }
-  a:hover { color: #b5d6ff; }
-  :focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 3px; border-radius: 6px; }
-  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 1.25rem; }
-  section { padding: 3rem 0; }
-  h1, h2 { line-height: 1.2; margin: 0 0 0.75rem; letter-spacing: -0.01em; }
-  h2 { font-size: 1.5rem; text-align: center; }
-  p { margin: 0 0 1rem; }
+  img { display: block; max-width: 100%; height: auto; }
+  a { color: var(--sky); text-underline-offset: 0.2em; }
+  a:hover { color: #c3dfff; }
+  :focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; border-radius: 8px; }
+  h1, h2, h3, p, ul, ol, figure { margin: 0; }
+  ul, ol { padding: 0; list-style: none; }
+  h1, h2, h3 { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; text-wrap: balance; }
+  h1 { font-size: var(--display); font-weight: 800; line-height: 1.02; letter-spacing: -0.035em; }
+  h2 { font-size: var(--title); font-weight: 800; line-height: 1.06; letter-spacing: -0.03em; }
+  h3 { font-size: 1.25rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+  p { text-wrap: pretty; }
+  .wrap { width: min(var(--max), 100% - 2 * var(--gutter)); margin-inline: auto; }
+  .eyebrow { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sky); }
+  .lede { color: var(--muted); font-size: clamp(1.0625rem, 1.6vw, 1.25rem); line-height: 1.5; }
+  .skip { position: absolute; left: 16px; top: -64px; z-index: 30; padding: 8px 16px; border-radius: 999px; background: var(--ink); color: var(--bg); font-weight: 700; text-decoration: none; }
+  .skip:focus { top: 16px; }
 
-  header { border-bottom: 1px solid var(--border); }
-  header .wrap { display: flex; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
-  .brand { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--text); font-weight: 700; text-decoration: none; }
+  /* Glass: a tinted, blurred pane with a lit top edge. */
+  .glass {
+    background: var(--glass); border: 1px solid var(--line); box-shadow: var(--shine);
+    -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+  }
+
+  /* Bar */
+  .bar { position: sticky; top: 0; z-index: 20; padding: 12px 0; }
+  .bar nav { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 8px 0 16px; border-radius: 999px; background: rgb(12 17 28 / 0.62); }
+  .brand { display: inline-flex; align-items: center; gap: 12px; margin-right: auto; color: var(--ink); font-weight: 800; letter-spacing: -0.01em; text-decoration: none; }
   .brand img { width: 32px; height: 32px; border-radius: 8px; }
-
-  .hero {
-    text-align: center; padding: 3.5rem 0 3rem;
-    background: radial-gradient(ellipse 70% 55% at 50% 0%, rgba(90, 162, 255, 0.16), transparent 70%);
-  }
-  .hero-logo { display: block; width: min(300px, 75%); margin: 0 auto 1.5rem; }
-  .hero h1 { font-size: clamp(2rem, 6.5vw, 3.25rem); letter-spacing: -0.02em; }
-  .hero p { color: var(--muted); font-size: 1.1rem; margin-bottom: 1.75rem; }
+  .bar .links { display: none; gap: 4px; }
+  .bar .links a { padding: 8px 12px; border-radius: 999px; color: var(--muted); font-size: 0.9375rem; font-weight: 600; text-decoration: none; }
+  .bar .links a:hover { color: var(--ink); background: var(--glass-strong); }
   .button {
-    display: inline-block; padding: 0.85rem 1.6rem; border-radius: 999px;
-    background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 24px;
+    border-radius: 999px; background: linear-gradient(180deg, #2f7dff, var(--blue)); color: #fff; font-weight: 700;
+    text-decoration: none; box-shadow: var(--shine), 0 12px 32px -8px rgb(11 92 224 / 0.7);
   }
-  .button:hover { background: var(--accent-strong); color: var(--on-accent); }
+  .button:hover { color: #fff; filter: brightness(1.1); }
+  .button.small { min-height: 40px; padding: 0 16px; font-size: 0.9375rem; box-shadow: var(--shine); }
+  .button.quiet { background: var(--glass-strong); border: 1px solid var(--line); box-shadow: var(--shine); }
 
-  .features {
-    display: grid; grid-template-columns: 1fr; gap: 0.75rem;
-    max-width: 52rem; margin: 0 auto; padding: 0; list-style: none;
+  /* Hero: full bleed, lit from behind. */
+  .hero { position: relative; margin-top: -80px; padding: 168px 0 0; text-align: center; isolation: isolate; overflow: clip; }
+  .hero::before, .hero::after { content: ""; position: absolute; z-index: -1; pointer-events: none; }
+  .hero::before {
+    inset: 0;
+    background:
+      radial-gradient(70% 46% at 50% 0%, rgb(11 92 224 / 0.62), transparent 72%),
+      radial-gradient(36% 30% at 12% 34%, rgb(0 140 255 / 0.3), transparent 70%),
+      radial-gradient(34% 28% at 90% 40%, rgb(234 170 0 / 0.16), transparent 70%);
   }
-  .features li {
-    display: flex; gap: 0.75rem; align-items: baseline; padding: 0.9rem 1.1rem;
-    background: var(--surface); border: 1px solid var(--border); border-radius: 14px; color: var(--muted);
-  }
-  .features span { color: var(--accent-strong); flex: none; width: 1.25rem; text-align: center; }
-  .features b { color: var(--text); }
+  .hero::after { inset: auto 0 0; height: 224px; background: linear-gradient(transparent, var(--bg) 88%); z-index: 1; }
+  .hero .eyebrow { margin-bottom: 16px; }
+  .hero h1 { max-width: 15ch; margin-inline: auto; }
+  .hero h1 span { background: linear-gradient(180deg, #fff 30%, #9fcbff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .lede { max-width: 38rem; margin: 24px auto 32px; }
+  .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .fine { margin-top: 16px; color: var(--faint); font-size: 0.875rem; }
+  .fan { display: flex; justify-content: center; align-items: flex-start; margin-top: 64px; height: clamp(360px, 62vw, 600px); }
+  .fan .phone { --w: clamp(208px, 27vw, 312px); }
+  .fan .phone:nth-child(1) { transform: translate(18%, 12%) rotate(-7deg); }
+  .fan .phone:nth-child(2) { z-index: 1; }
+  .fan .phone:nth-child(3) { transform: translate(-18%, 12%) rotate(7deg); }
 
-  .gallery {
-    display: flex; gap: 1.25rem; margin: 1.5rem -1.25rem 0; padding: 0.5rem 1.25rem 1.25rem;
-    overflow-x: auto; scroll-snap-type: x mandatory; list-style: none;
+  /* Phone frame */
+  .phone {
+    --w: 264px; --tint: 11 92 224; position: relative; flex: none; width: var(--w);
+    padding: calc(var(--w) * 0.03); border-radius: calc(var(--w) * 0.17);
+    background: linear-gradient(150deg, #3a404c, #0a0c11 38%, #181c24 70%, #2b303a);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 32px 64px -24px rgb(0 0 0 / 0.85), 0 40px 96px -32px rgb(var(--tint) / 0.75);
   }
-  .gallery li { flex: 0 0 auto; scroll-snap-align: center; }
-  .shot { width: min(65vw, 240px); margin: 0; }
-  .device {
-    position: relative; aspect-ratio: 390 / 844; padding: 9px; border-radius: 40px;
-    background: #24242e; border: 1px solid #3a3a48; box-shadow: 0 16px 32px rgba(0, 0, 0, 0.45);
-  }
-  .device::before { /* Dynamic Island */
-    content: ""; position: absolute; top: 18px; left: 50%; z-index: 2; width: 30%; height: 20px;
+  .phone::after { /* Dynamic Island */
+    content: ""; position: absolute; left: 50%; top: calc(var(--w) * 0.058); width: calc(var(--w) * 0.29); height: calc(var(--w) * 0.082);
     transform: translateX(-50%); border-radius: 999px; background: #000;
   }
-  .screen { width: 100%; height: 100%; overflow: hidden; border-radius: 31px; background: #000; }
-  .screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .missing .screen img { display: none; }
-  .missing .screen {
-    display: flex; align-items: center; justify-content: center; padding: 3.5rem 1rem 1.5rem;
-    background: repeating-linear-gradient(135deg, #14141b 0 14px, #181820 14px 28px);
-  }
-  .missing .screen::after {
-    content: "Screenshot placeholder — drop " attr(data-file) " into site/screenshots/";
-    padding: 0.8rem; border: 1px dashed #5a5a70; border-radius: 12px; background: rgba(11, 11, 15, 0.85);
-    color: #d4d4dc; font-size: 0.8rem; line-height: 1.45; text-align: center; overflow-wrap: anywhere;
-  }
-  .shot figcaption { margin-top: 0.75rem; text-align: center; font-weight: 600; font-size: 0.9rem; }
+  .phone img { width: 100%; border-radius: calc(var(--w) * 0.14); background: #0a0c11; }
 
-  .download { text-align: center; color: var(--muted); }
-  footer { padding: 2rem 0 2.5rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem; text-align: center; }
-  footer p { margin: 0.25rem 0; }
+  /* League ticker */
+  .leagues { position: relative; z-index: 2; padding: 8px 0 24px; }
+  /* One swipeable row on a phone, a centred cloud on a wide screen. */
+  .chips { display: flex; gap: 8px; margin-inline: calc(var(--gutter) * -1); padding: 0 var(--gutter) 8px; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips li { flex: none; padding: 8px 16px; border-radius: 999px; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+
+  /* Promise strip */
+  .promise { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; padding: 40px 0 24px; }
+  .promise li { padding: 16px; border-radius: 24px; }
+  .promise b { display: block; font-size: 1.125rem; letter-spacing: -0.01em; }
+  .promise span { color: var(--muted); font-size: 0.9375rem; }
+
+  /* Stories: one feature each, lit in its own colour. */
+  .story { --glow: 11 92 224; position: relative; padding: 96px 0; isolation: isolate; }
+  .story::before {
+    content: ""; position: absolute; z-index: -1; inset: 8% 0; pointer-events: none;
+    background: radial-gradient(90% 34% at 50% 72%, rgb(var(--glow) / 0.34), transparent 72%);
+  }
+  .story .wrap { display: grid; gap: 48px; align-items: center; }
+  .story .copy { max-width: 33rem; }
+  .story h2 { margin: 12px 0 16px; }
+  .story .copy > p { color: var(--muted); }
+  .points { display: grid; gap: 12px; margin-top: 24px; }
+  .points li { position: relative; padding-left: 28px; color: var(--muted); }
+  .points li::before { content: ""; position: absolute; left: 4px; top: 0.55em; width: 8px; height: 8px; border-radius: 50%; background: rgb(var(--glow)); box-shadow: 0 0 12px 2px rgb(var(--glow) / 0.8); }
+  .points b { color: var(--ink); font-weight: 600; }
+  .duo { display: flex; justify-content: center; }
+  .duo .phone { --w: clamp(160px, 42vw, 264px); }
+  .duo .phone + .phone { margin-left: calc(var(--w) * -0.07); transform: translateY(12%); }
+  .duo { padding-bottom: 6%; }
+
+  /* Team strip: four pages, four lights. */
+  .teams { padding: 96px 0; text-align: center; overflow: clip; }
+  .teams .lede { max-width: 40rem; margin: 16px auto 0; }
+  .teams h2 { margin-top: 12px; }
+  .strip { display: flex; gap: 24px; margin-top: 56px; padding: 0 var(--gutter) 72px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .strip::-webkit-scrollbar { display: none; }
+  .strip li { scroll-snap-align: center; }
+  .strip .phone { --w: clamp(216px, 60vw, 256px); }
+  .strip figcaption, .cap { margin-top: 16px; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+
+  /* Team icons */
+  .icons { display: flex; flex-wrap: wrap; gap: 12px; max-width: 340px; margin-top: 32px; }
+  .icons img { width: 56px; height: 56px; border-radius: 13px; box-shadow: 0 8px 16px -8px rgb(0 0 0 / 0.8), inset 0 0 0 1px rgb(255 255 255 / 0.08); }
+
+  /* Bento */
+  .more { padding: 96px 0; }
+  .more h2 { text-align: center; margin: 12px 0 48px; }
+  .more > .wrap > .eyebrow { text-align: center; }
+  .bento { display: grid; gap: 16px; }
+  .tile { position: relative; padding: 32px; border-radius: var(--r-card); overflow: hidden; }
+  .tile p { margin-top: 8px; color: var(--muted); font-size: 1rem; }
+  .tile .glyph { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 24px; border-radius: var(--r-tile); background: rgb(11 92 224 / 0.22); color: var(--sky); box-shadow: var(--shine); }
+  .tile .glyph svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tile.modes { display: grid; gap: 32px; align-items: end; padding-bottom: 0; background: linear-gradient(160deg, rgb(11 92 224 / 0.3), var(--glass) 60%); }
+  .tile.modes .duo { padding: 0; height: 328px; align-items: flex-start; }
+  .tile.modes .duo .phone { --w: clamp(150px, 38vw, 200px); }
+  .tile.modes .duo .phone + .phone { transform: translateY(8%); }
+
+  /* iPad */
+  .pad { --glow: 227 24 55; padding: 96px 0; text-align: center; overflow: clip; }
+  .pad h2 { margin-top: 12px; }
+  .pad .lede { max-width: 38rem; margin: 16px auto 56px; }
+  .tablets { position: relative; display: grid; place-items: center; padding-bottom: 8%; }
+  .tablet { width: min(78%, 640px); padding: 1.6%; border-radius: 4.4% / 3.3%; background: linear-gradient(150deg, #3a404c, #0a0c11 38%, #181c24 70%, #2b303a); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 40px 80px -32px rgb(0 0 0 / 0.9), 0 48px 120px -40px rgb(var(--tint) / 0.7); }
+  .tablet img { width: 100%; border-radius: 3% / 2.25%; }
+  .tablet:first-child { --tint: 11 92 224; grid-area: 1 / 1; transform: translateX(-14%); }
+  .tablet:last-child { --tint: 227 24 55; grid-area: 1 / 1; transform: translate(14%, 10%); }
+
+  /* Download */
+  .get { padding: 48px 0 96px; }
+  .get .card { position: relative; padding: 48px 24px; border-radius: var(--r-page); text-align: center; overflow: hidden; background: radial-gradient(80% 120% at 50% 0%, rgb(11 92 224 / 0.5), transparent 70%), var(--glass); }
+  .get img { width: 96px; height: 96px; margin: 0 auto 24px; border-radius: 22px; box-shadow: 0 24px 48px -16px rgb(11 92 224 / 0.9), inset 0 0 0 1px rgb(255 255 255 / 0.16); }
+  .get .lede { max-width: 34rem; margin: 16px auto 32px; }
+  .steps { display: grid; gap: 12px; max-width: 50rem; margin: 40px auto 0; text-align: left; counter-reset: step; }
+  .steps li { counter-increment: step; display: flex; gap: 16px; align-items: baseline; padding: 16px 24px; border-radius: var(--r-tile); background: rgb(0 0 0 / 0.28); border: 1px solid var(--line); color: var(--muted); font-size: 1rem; }
+  .steps li::before { content: counter(step); flex: none; color: var(--sky); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .steps b { color: var(--ink); font-weight: 600; }
+
+  footer { padding: 32px 0 48px; border-top: 1px solid var(--line); color: var(--faint); font-size: 0.875rem; text-align: center; }
+  footer p + p { margin-top: 8px; }
+  footer a { color: var(--muted); }
 
   @media (min-width: 720px) {
-    .features { grid-template-columns: repeat(2, 1fr); }
-    .gallery { flex-wrap: wrap; justify-content: center; overflow: visible; margin: 1.5rem 0 0; padding: 0.5rem 0; gap: 2rem 1.5rem; }
-    .shot { width: 220px; }
+    :root { --gutter: 32px; }
+    .bar .links { display: flex; }
+    .chips { flex-wrap: wrap; justify-content: center; margin-inline: 0; padding: 0; overflow: visible; -webkit-mask-image: none; mask-image: none; }
+    .promise { grid-template-columns: repeat(4, 1fr); }
+    .promise li { padding: 24px; border-radius: var(--r-card); }
+    .promise b { font-size: 1.25rem; }
+    .bento { grid-template-columns: repeat(6, 1fr); }
+    .tile { grid-column: span 3; }
+    .tile.third { grid-column: span 2; }
+    .tile.modes { grid-column: span 6; grid-template-columns: 1fr 1fr; padding: 48px 48px 0; }
+    .tile.modes > div:first-child { align-self: center; padding-bottom: 48px; }
+    .steps { grid-template-columns: repeat(3, 1fr); }
+    .steps li { flex-direction: column; gap: 8px; }
+    .get .card { padding: 72px 48px; }
+  }
+  @media (min-width: 960px) {
+    .story { padding: 128px 0; }
+    .story::before { background: radial-gradient(44% 50% at 72% 50%, rgb(var(--glow) / 0.34), transparent 72%); }
+    .story.flip::before { background: radial-gradient(44% 50% at 28% 50%, rgb(var(--glow) / 0.34), transparent 72%); }
+    .story .wrap { grid-template-columns: 5fr 6fr; gap: 64px; }
+    .story.flip .copy { order: 2; }
+    .strip { justify-content: center; overflow: visible; }
+    .strip li:nth-child(even) { transform: translateY(40px); }
+    .tablets { grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
+    .tablets .tablet { width: 100%; grid-area: auto; transform: none; }
+    .tablets .tablet:last-child { transform: translateY(8%); }
+  }
+
+  /* Motion: the hero's light drifts, and sections rise as they scroll in.
+     Both are decoration only, and off under Reduce Motion. */
+  @media (prefers-reduced-motion: no-preference) {
+    .hero::before { animation: drift 18s ease-in-out infinite alternate; }
+    @keyframes drift { to { transform: translate3d(2%, -3%, 0) scale(1.08); } }
+    @supports (animation-timeline: view()) {
+      .rise { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 42%; }
+      @keyframes rise { from { opacity: 0; transform: translateY(40px); } }
+    }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  @media (prefers-reduced-transparency: reduce) {
+    .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: #101622; }
+    .bar nav { background: #0c111c; }
   }
 </style>
 </head>
 <body>
-<header>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/brand/appicon-dark-1024.png" alt="" width="32" height="32"><span>myTeams</span></a>
-    <a href="https://github.com/srector13/MyTeams/releases">Releases</a>
+    <nav class="glass" aria-label="Site">
+      <a class="brand" href="#top"><img src="assets/brand/icon-180.png" alt="" width="32" height="32"><span>myTeams</span></a>
+      <div class="links">
+        <a href="#home">Home</a>
+        <a href="#teams">Teams</a>
+        <a href="#games">Games</a>
+        <a href="#yours">Themes</a>
+        <a href="#ipad">iPad</a>
+      </div>
+      <a class="button small" href="#get">Download</a>
+    </nav>
   </div>
 </header>
 
-<main>
+<main id="main">
   <section class="hero" id="top">
     <div class="wrap">
-      <img class="hero-logo" src="assets/brand/myteams-logo-on-dark.png" alt="myTeams logo" width="798" height="561">
-      <h1>Every sport. Every score. No account.</h1>
-      <p>A free iOS sports app. No signup, no ads, no tracking.</p>
-      <a class="button" href="https://github.com/srector13/MyTeams/releases">Download</a>
+      <p class="eyebrow">Free for iPhone and iPad</p>
+      <h1><span>Your teams. Every game. One screen.</span></h1>
+      <p class="lede">myTeams puts your teams' next games, live scores, standings and news on one screen, lit in each team's own colours. No account, no ads, no tracking.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/srector13/MyTeams/releases/latest">Download the latest build</a>
+        <a class="button quiet" href="#home">See what's inside</a>
+      </div>
+      <p class="fine">Requires iOS 26. Installed by sideloading; it isn't on the App Store.</p>
+    </div>
+    <div class="fan" aria-hidden="true">
+      <figure class="phone" style="--tint: 227 24 55"><img src="screenshots/team-chiefs.webp" alt="" width="660" height="1435"></figure>
+      <figure class="phone"><img src="screenshots/home.webp" alt="" width="660" height="1435"></figure>
+      <figure class="phone" style="--tint: 0 81 186"><img src="screenshots/player.webp" alt="" width="660" height="1435"></figure>
     </div>
   </section>
 
-  <section aria-label="Features">
-    <div class="wrap"><ul class="features">
-      <li><span aria-hidden="true">●</span><div><b>Live scores &amp; alerts</b> for starts, scores, period ends and finals, while the app is open (background alerts are planned).</div></li>
-      <li><span aria-hidden="true">◎</span><div><b>Every league</b>: NFL, NBA, MLB, NHL, NCAA, MLS and European soccer.</div></li>
-      <li><span aria-hidden="true">▣</span><div><b>Widgets + Live Activities</b> on the Home Screen, Lock Screen and Dynamic Island.</div></li>
-      <li><span aria-hidden="true">≡</span><div><b>Roster, schedule, standings, news</b> on one page per team.</div></li>
-      <li><span aria-hidden="true">☁</span><div><b>iCloud sync</b> keeps your favorite teams in step across devices.</div></li>
-      <li><span aria-hidden="true">◇</span><div><b>Private by design</b>: no account, no data collected.</div></li>
-    </ul></div>
-  </section>
-
-  <section aria-labelledby="shots-title">
+  <section class="leagues" aria-label="Leagues">
     <div class="wrap">
-      <h2 id="shots-title">Screenshots</h2>
-      <ul class="gallery">
-        <li><figure class="shot">
-          <div class="device"><div class="screen" data-file="team-page-dark.png"><img src="screenshots/team-page-dark.png" alt="Team page — live" loading="lazy" width="390" height="844" onerror="this.closest('figure').classList.add('missing')"></div></div>
-          <figcaption>Team page — live</figcaption>
-        </figure></li>
-        <li><figure class="shot">
-          <div class="device"><div class="screen" data-file="tabbar-glass.png"><img src="screenshots/tabbar-glass.png" alt="Tab bar glass" loading="lazy" width="390" height="844" onerror="this.closest('figure').classList.add('missing')"></div></div>
-          <figcaption>Tab bar glass</figcaption>
-        </figure></li>
-        <li><figure class="shot">
-          <div class="device"><div class="screen" data-file="settings.png"><img src="screenshots/settings.png" alt="Settings" loading="lazy" width="390" height="844" onerror="this.closest('figure').classList.add('missing')"></div></div>
-          <figcaption>Settings</figcaption>
-        </figure></li>
-        <li><figure class="shot">
-          <div class="device"><div class="screen" data-file="splash.png"><img src="screenshots/splash.png" alt="Splash" loading="lazy" width="390" height="844" onerror="this.closest('figure').classList.add('missing')"></div></div>
-          <figcaption>Splash</figcaption>
-        </figure></li>
-        <li><figure class="shot">
-          <div class="device"><div class="screen" data-file="schedule-cards.png"><img src="screenshots/schedule-cards.png" alt="Schedule cards" loading="lazy" width="390" height="844" onerror="this.closest('figure').classList.add('missing')"></div></div>
-          <figcaption>Schedule cards</figcaption>
-        </figure></li>
-        <li><figure class="shot">
-          <div class="device"><div class="screen" data-file="standings-zones.png"><img src="screenshots/standings-zones.png" alt="Standings zones" loading="lazy" width="390" height="844" onerror="this.closest('figure').classList.add('missing')"></div></div>
-          <figcaption>Standings zones</figcaption>
-        </figure></li>
-        <li><figure class="shot">
-          <div class="device"><div class="screen" data-file="widget-lockscreen.png"><img src="screenshots/widget-lockscreen.png" alt="Widget + Live Activity lock screen" loading="lazy" width="390" height="844" onerror="this.closest('figure').classList.add('missing')"></div></div>
-          <figcaption>Widget + Live Activity lock screen</figcaption>
-        </figure></li>
+      <ul class="chips">
+        <li class="glass">NFL</li><li class="glass">NBA</li><li class="glass">WNBA</li><li class="glass">MLB</li><li class="glass">NHL</li>
+        <li class="glass">College Football</li><li class="glass">Men's College Basketball</li><li class="glass">Women's College Basketball</li>
+        <li class="glass">MLS</li><li class="glass">NWSL</li><li class="glass">Liga MX</li><li class="glass">Premier League</li><li class="glass">LALIGA</li>
+        <li class="glass">Bundesliga</li><li class="glass">Serie A</li><li class="glass">Ligue 1</li><li class="glass">Champions League</li><li class="glass">Women's Super League</li>
+      </ul>
+      <ul class="promise">
+        <li class="glass"><b>No account</b><span>Open it and pick your teams.</span></li>
+        <li class="glass"><b>No ads</b><span>Nothing between you and the score.</span></li>
+        <li class="glass"><b>No tracking</b><span>The app collects nothing.</span></li>
+        <li class="glass"><b>iCloud sync</b><span>Your teams on every device.</span></li>
       </ul>
     </div>
   </section>
 
-  <section class="download">
-    <p class="wrap">Grab the latest .ipa from <a href="https://github.com/srector13/MyTeams/releases">GitHub Releases</a> and sideload it (AltStore or Feather). Requires iOS 26.</p>
+  <section class="story" id="home" style="--glow: 0 110 255">
+    <div class="wrap">
+      <div class="copy rise">
+        <p class="eyebrow">Home</p>
+        <h2>Your week at a glance.</h2>
+        <p>Home opens on your next game: a countdown in both teams' colours, with the time, channel and venue underneath. Below it, every game your teams play this week, in one dated list.</p>
+        <ul class="points">
+          <li><b>Around Your Leagues</b> shows the rest of each league's games, for today or the whole week.</li>
+          <li><b>Top Performers</b> and a news feed you can filter by team.</li>
+          <li><b>Customize Home</b> to choose the leagues, how many games each shows, and Top 25 only for college.</li>
+        </ul>
+      </div>
+      <div class="duo rise">
+        <figure class="phone" style="--tint: 0 81 186"><img src="screenshots/home.webp" alt="Home screen: a countdown to West Virginia at the Jayhawks, then the week's games for each followed team." width="660" height="1435" loading="lazy" decoding="async"></figure>
+        <figure class="phone" style="--tint: 227 24 55"><img src="screenshots/leagues.webp" alt="Around Your Leagues: this week's games in men's college basketball, the NFL and the Premier League." width="660" height="1435" loading="lazy" decoding="async"></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="teams" id="teams">
+    <div class="wrap rise">
+      <p class="eyebrow">Team pages</p>
+      <h2>Every team in its own light.</h2>
+      <p class="lede">Each team's page is lit in its colours, with the record, standing and recent form at the top and the next game one tap away. Roster, schedule, standings, league leaders and news follow on the same page.</p>
+    </div>
+    <ul class="strip">
+      <li><figure class="phone rise" style="--tint: 227 24 55"><img src="screenshots/team-chiefs.webp" alt="Kansas City Chiefs page in red: record, next game, roster and schedule." width="660" height="1435" loading="lazy" decoding="async"></figure></li>
+      <li><figure class="phone rise" style="--tint: 0 81 186"><img src="screenshots/team-jayhawks.webp" alt="Kansas Jayhawks page in blue: ranking, record, next game, roster and schedule." width="660" height="1435" loading="lazy" decoding="async"></figure></li>
+      <li><figure class="phone rise" style="--tint: 0 70 135"><img src="screenshots/team-royals.webp" alt="Kansas City Royals page in royal blue: record, next game, roster and schedule." width="660" height="1435" loading="lazy" decoding="async"></figure></li>
+      <li><figure class="phone rise" style="--tint: 40 90 150"><img src="screenshots/team-sporting.webp" alt="Sporting Kansas City page in navy: record, next game, roster and schedule." width="660" height="1435" loading="lazy" decoding="async"></figure></li>
+    </ul>
+  </section>
+
+  <section class="story flip" id="games" style="--glow: 227 24 55">
+    <div class="wrap">
+      <div class="copy rise">
+        <p class="eyebrow">Game sheet</p>
+        <h2>The whole game in one sheet.</h2>
+        <p>Tap any game for the score over a photo of the venue, then the linescore, both teams' stats side by side, the scoring timeline and win probability.</p>
+        <ul class="points">
+          <li><b>Tap any team's logo</b>, on any screen, to open that team's page. Follow it from there if you like what you see.</li>
+          <li><b>Finished games keep the story</b>: every scoring play, in order, with the score after each.</li>
+        </ul>
+      </div>
+      <div class="duo rise">
+        <figure class="phone" style="--tint: 227 24 55"><img src="screenshots/game.webp" alt="Game sheet over the Chiefs page: 49ers 9, Chiefs 20, final, with the linescore by quarter." width="660" height="1435" loading="lazy" decoding="async"></figure>
+        <figure class="phone" style="--tint: 227 24 55"><img src="screenshots/game-stats.webp" alt="Game sheet scrolled to team stats bars and the scoring timeline." width="660" height="1435" loading="lazy" decoding="async"></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="story" id="players" style="--glow: 0 81 186">
+    <div class="wrap">
+      <div class="copy rise">
+        <p class="eyebrow">Players</p>
+        <h2>Know the whole roster.</h2>
+        <p>Every roster is a row of faces. Tap one for the player's number, position and headline numbers, then season stats grouped by category, with a menu to look back at earlier seasons.</p>
+      </div>
+      <div class="duo rise">
+        <figure class="phone" style="--tint: 0 81 186"><img src="screenshots/player.webp" alt="Player sheet for a Jayhawks forward: photo, four headline stats and season stats by category." width="660" height="1435" loading="lazy" decoding="async"></figure>
+        <figure class="phone" style="--tint: 227 24 55"><img src="screenshots/player-2.webp" alt="Player sheet for a Chiefs wide receiver: photo, four headline stats and season stats." width="660" height="1435" loading="lazy" decoding="async"></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="story flip" id="standings" style="--glow: 90 165 255">
+    <div class="wrap">
+      <div class="copy rise">
+        <p class="eyebrow">Standings</p>
+        <h2>Your conference, or the whole league.</h2>
+        <p>The standings card switches between your team's own table and one table for the entire league, ranked by record. College teams switch between their conference and the Top 25.</p>
+      </div>
+      <div class="duo rise">
+        <figure class="phone" style="--tint: 90 165 255"><img src="screenshots/standings.webp" alt="Chiefs page in light mode with the standings card switched from AFC to Overall." width="660" height="1435" loading="lazy" decoding="async"></figure>
+        <figure class="phone" style="--tint: 90 165 255"><img src="screenshots/standings-league.webp" alt="The full NFL table, all teams ranked, with the Chiefs' row highlighted." width="660" height="1435" loading="lazy" decoding="async"></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="story" id="search" style="--glow: 0 110 255">
+    <div class="wrap">
+      <div class="copy rise">
+        <p class="eyebrow">Search</p>
+        <h2>Follow anyone.</h2>
+        <p>Browse by sport or search every team, and keep a list of the ones you looked at recently. Following a team takes one tap.</p>
+        <ul class="points">
+          <li><b>Men's and women's college teams</b> are separate, so you can follow both.</li>
+          <li><b>MBB, WBB and FB</b> codes tell apart teams that share a name and a crest, wherever they appear.</li>
+        </ul>
+      </div>
+      <div class="duo rise">
+        <figure class="phone"><img src="screenshots/search.webp" alt="Search: recently viewed teams, then football, basketball, baseball, hockey and soccer to browse." width="660" height="1435" loading="lazy" decoding="async"></figure>
+        <figure class="phone" style="--tint: 0 81 186"><img src="screenshots/tags.webp" alt="Home with both Jayhawks basketball teams followed, marked MBB and WBB on their chips, rows and tabs." width="660" height="1435" loading="lazy" decoding="async"></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="story flip" id="yours" style="--glow: 0 160 150">
+    <div class="wrap">
+      <div class="copy rise">
+        <p class="eyebrow">Make it yours</p>
+        <h2>Your colours, down to the app icon.</h2>
+        <p>Pick one of eleven accent themes and the app icon follows. Or choose a team icon: there's one for every team you follow, drawn in that team's colours.</p>
+        <ul class="icons" aria-label="Examples of team icons">
+          <li><img src="assets/team-icons/0051BA-E8000D.webp" alt="Blue icon with red arches" width="144" height="144" loading="lazy"></li>
+          <li><img src="assets/team-icons/E31837-FFB612.webp" alt="Red icon with gold arches" width="144" height="144" loading="lazy"></li>
+          <li><img src="assets/team-icons/004687-7AB2DD.webp" alt="Royal blue icon with light blue arches" width="144" height="144" loading="lazy"></li>
+          <li><img src="assets/team-icons/002A5C-69BE28.webp" alt="Navy icon with green arches" width="144" height="144" loading="lazy"></li>
+          <li><img src="assets/team-icons/00B140-000000.webp" alt="Green icon with black arches" width="144" height="144" loading="lazy"></li>
+          <li><img src="assets/team-icons/E30526-FFFFFF.webp" alt="Red icon with white arches" width="144" height="144" loading="lazy"></li>
+          <li><img src="assets/team-icons/00274C-FFCB05.webp" alt="Navy icon with yellow arches" width="144" height="144" loading="lazy"></li>
+          <li><img src="assets/team-icons/008E97-FC4C02.webp" alt="Aqua icon with orange arches" width="144" height="144" loading="lazy"></li>
+          <li><img src="assets/team-icons/204E32-FFB612.webp" alt="Dark green icon with gold arches" width="144" height="144" loading="lazy"></li>
+          <li><img src="assets/team-icons/FB4F14-000000.webp" alt="Orange icon with black arches" width="144" height="144" loading="lazy"></li>
+        </ul>
+      </div>
+      <div class="duo rise">
+        <figure class="phone" style="--tint: 0 160 150"><img src="screenshots/themes.webp" alt="Theme settings: a grid of accent themes, each with its matching app icon." width="660" height="1435" loading="lazy" decoding="async"></figure>
+        <figure class="phone" style="--tint: 227 24 55"><img src="screenshots/team-icons.webp" alt="Team icons: one icon each for the Jayhawks, Chiefs, Royals and Sporting, in their colours." width="660" height="1435" loading="lazy" decoding="async"></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="more" id="more">
+    <div class="wrap">
+      <p class="eyebrow">Also inside</p>
+      <h2>Built like a part of iOS.</h2>
+      <div class="bento">
+        <article class="tile glass modes rise">
+          <div>
+            <h3>Light, dark and glass</h3>
+            <p>Every screen is drawn for both appearances with iOS 26's glass bars and sheets, and follows Dynamic Type, Reduce Motion, Reduce Transparency and Increase Contrast.</p>
+          </div>
+          <div class="duo" aria-hidden="true">
+            <figure class="phone" style="--tint: 0 81 186"><img src="screenshots/home-light.webp" alt="" width="660" height="1435" loading="lazy" decoding="async"></figure>
+            <figure class="phone" style="--tint: 0 81 186"><img src="screenshots/team-jayhawks-light.webp" alt="" width="660" height="1435" loading="lazy" decoding="async"></figure>
+          </div>
+        </article>
+        <article class="tile glass rise">
+          <div class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9Z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg></div>
+          <h3>Score alerts</h3>
+          <p>Alerts for starts, scores, period ends and finals while the app is open. Background alerts are planned.</p>
+        </article>
+        <article class="tile glass rise">
+          <div class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="17" height="7" rx="2"/></svg></div>
+          <h3>Widgets and Live Activities</h3>
+          <p>My Day and Team Schedule widgets for the Home Screen and Lock Screen, and Live Activities in the Dynamic Island.</p>
+        </article>
+        <article class="tile glass third rise">
+          <div class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.2 4.7 4.7 0 0 0 7 18.5Z"/></svg></div>
+          <h3>iCloud sync</h3>
+          <p>Your teams and settings stay in step across your iPhone and iPad.</p>
+        </article>
+        <article class="tile glass third rise">
+          <div class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></div>
+          <h3>Calendar</h3>
+          <p>Add any game to your calendar. If it's rescheduled, the entry moves with it.</p>
+        </article>
+        <article class="tile glass third rise">
+          <div class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.4 2.9 7.9 7 9.5 4.1-1.6 7-5.1 7-9.5V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg></div>
+          <h3>Private by design</h3>
+          <p>Your teams live on your device and in your own iCloud. <a href="privacy.html">Read the policy</a>.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="pad" id="ipad">
+    <div class="wrap">
+      <div class="rise">
+        <p class="eyebrow">iPad</p>
+        <h2>Room to spread out.</h2>
+        <p class="lede">On iPad, Home and team pages open into two columns, with every team in a bar across the top.</p>
+      </div>
+      <div class="tablets rise">
+        <figure class="tablet"><img src="screenshots/ipad-home.webp" alt="Home on iPad in dark mode: the next game across the top, This Week and My Teams on the left, Around Your Leagues and Top Performers on the right." width="1680" height="2240" loading="lazy" decoding="async"></figure>
+        <figure class="tablet"><img src="screenshots/ipad-team.webp" alt="Chiefs page on iPad in light mode: roster across the top, schedule and standings on the left, leaders and news on the right." width="1680" height="2240" loading="lazy" decoding="async"></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="get" id="get">
+    <div class="wrap">
+      <div class="card glass rise">
+        <img src="assets/brand/icon-512.png" alt="myTeams app icon" width="96" height="96" loading="lazy">
+        <h2>Get myTeams</h2>
+        <p class="lede">Free, with nothing to sign up for. Each build is published on GitHub as an .ipa file you install yourself.</p>
+        <a class="button" href="https://github.com/srector13/MyTeams/releases/latest">Download the latest build</a>
+        <ol class="steps">
+          <li><span><b>Download the .ipa</b> from the latest release on GitHub.</span></li>
+          <li><span><b>Install it</b> with Feather or AltStore.</span></li>
+          <li><span><b>Pick your teams.</b> Requires iOS 26 on iPhone or iPad.</span></li>
+        </ol>
+      </div>
+    </div>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <p><a href="https://github.com/srector13/MyTeams">github.com/srector13/MyTeams</a></p>
-    <p>Not affiliated with ESPN or any league. Data from ESPN's public site API. <a href="privacy.html">Privacy Policy and Legal</a></p>
+    <p>myTeams is not affiliated with ESPN or any league or team. Team names and logos belong to their owners. Data from ESPN's public site API.</p>
+    <p><a href="privacy.html">Privacy Policy and Legal</a> · <a href="https://github.com/srector13/MyTeams/releases">All releases</a> · <a href="https://github.com/srector13/MyTeams">Source on GitHub</a></p>
   </div>
 </footer>
 </body>
