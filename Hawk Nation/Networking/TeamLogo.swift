@@ -13,7 +13,6 @@ import os
 /// PROBE ONLY (screenshot branch): each step of a crest's tap, to the log.
 enum LinkTrace {
     static let log = Logger(subsystem: "com.myTeams", category: "links")
-    static let mode = ProcessInfo.processInfo.environment["MYTEAMS_LINK_MODE"] ?? "default"
     static func add(_ line: String) {
         log.notice("LINK \(line, privacy: .public)")
     }
@@ -223,8 +222,7 @@ private struct TeamLinkSheet: ViewModifier {
                 LinkTrace.add("sheet disappear pending=\(pending.team?.id ?? "nil") open=\(open != nil)")
                 guard let team = pending.team, let open else { return }
                 pending.team = nil
-                var wait = TeamLink.settle(sinceTap: ContinuousClock.now - pending.tapped)
-                if LinkTrace.mode == "nowait" { wait = .zero }
+                let wait = TeamLink.settle(sinceTap: ContinuousClock.now - pending.tapped)
                 Task { @MainActor in
                     try? await Task.sleep(for: wait)
                     LinkTrace.add("sheet settled, opening \(team.id) after \(wait)")
@@ -236,16 +234,10 @@ private struct TeamLinkSheet: ViewModifier {
     private var closing: (@MainActor (TeamRef) -> Void)? {
         guard open != nil else { return nil }
         let close = dismiss
-        let outer = open
         let underneath = pageID
         let pending = pending
         return { team in
-            LinkTrace.add("sheet closing for \(team.id) underneath=\(underneath ?? "nil") mode=\(LinkTrace.mode)")
-            if LinkTrace.mode == "immediate", team.id != underneath {
-                close()
-                outer?(team)
-                return
-            }
+            LinkTrace.add("sheet closing for \(team.id) underneath=\(underneath ?? "nil")")
             pending.team = team.id == underneath ? nil : team
             pending.tapped = .now
             close()
