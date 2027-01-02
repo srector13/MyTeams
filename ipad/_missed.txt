@@ -1,0 +1,15 @@
+03-live-light-3-royals: missed team3 finished game
+03-live-light-4-skc: missed team4-leader-player sheet
+03-live-light-4-skc: missed team4 finished game
+03-live-light-5-settings: missed Edit My Teams sheet
+03-live-light-5-settings: missed Add Teams: Settings' list isn't on screen
+11-home-light: missed Around Your Leagues (not on the page: no league has a game today)
+11-home-light: missed home.customize
+11-home-dark: missed Around Your Leagues (not on the page: no league has a game today)
+11-home-dark: missed home.customize
+14-search-light: missed search tab
+14-search-dark: missed search tab
+14-leagues-light: missed Around Your Leagues (not on the page: no league has a game today)
+14-leagues-light: missed home.customize
+14-leagues-dark: missed Around Your Leagues (not on the page: no league has a game today)
+14-leagues-dark: missed home.customize

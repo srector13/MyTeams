@@ -1,0 +1,4 @@
+11-home-light: missed home.leagues.scope after scrolling to it
+11-home-dark: missed home.leagues.scope after scrolling to it
+14-leagues-light: missed home.leagues.scope after scrolling to it
+14-leagues-dark: missed home.leagues.scope after scrolling to it

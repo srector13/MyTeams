@@ -1,0 +1,6 @@
+03-live-light-3-royals: missed team3 finished game
+03-live-light-4-skc: missed team4-leader-player sheet
+03-live-light-4-skc: missed team4 finished game
+11-home-light: missed home.leagues.scope after scrolling to it
+11-home-dark: missed home.leagues.scope after scrolling to it
+14-leagues-dark: missed home.leagues.scope after scrolling to it

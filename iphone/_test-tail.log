@@ -1,0 +1,150 @@
+    t =   132.24s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   132.31s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   132.43s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   132.51s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   134.11s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   135.01s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   136.50s Added attachment named '15-crests-light__10-standings-team1-own'
+    t =   136.51s Get number of matches for: Descendants matching type Button
+    t =   136.67s Tap Button (Element at index 1)
+    t =   136.67s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   136.67s     Find the Button (Element at index 1)
+    t =   136.78s     Check for interrupting elements affecting "Top 25" Button
+    t =   136.87s     Synthesize event
+    t =   137.20s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   141.28s Added attachment named '15-crests-light__11-standings-team1-overall'
+    t =   141.29s Checking existence of `"standings.seeAll" Any`
+    t =   141.43s Find the "standings.seeAll" Any
+    t =   141.60s Tap "standings.seeAll" Button
+    t =   141.60s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   141.60s     Find the "standings.seeAll" Button
+    t =   141.75s     Check for interrupting elements affecting "standings.seeAll" Button
+    t =   141.93s     Synthesize event
+    t =   142.25s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   145.29s Added attachment named '15-crests-light__12-standings-team1-overall-sheet'
+    t =   145.30s Checking existence of `"standings.full.close" Any`
+    t =   145.44s Find the "standings.full.close" Any
+    t =   145.69s Tap "standings.full.close" Button
+    t =   145.69s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   145.69s     Find the "standings.full.close" Button
+    t =   145.90s     Check for interrupting elements affecting "standings.full.close" Button
+    t =   146.11s     Synthesize event
+    t =   146.42s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   148.43s Tap Button (Element at index 0)
+    t =   148.43s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   148.44s     Find the Button (Element at index 0)
+    t =   148.61s     Check for interrupting elements affecting "Big 12" Button
+    t =   148.71s     Synthesize event
+    t =   149.02s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   152.09s Get number of matches for: Descendants matching type Button
+    t =   152.20s Swipe down Target Application 'PolarReailty.Hawk-Nation'
+    t =   152.20s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   152.20s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   152.31s     Check for interrupting elements affecting "myTeams" Application
+    t =   152.40s     Synthesize event
+    t =   152.80s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   154.88s Get number of matches for: Descendants matching type Button
+    t =   155.04s Get number of matches for: Descendants matching type Button
+    t =   155.15s Get number of matches for: Descendants matching type Button
+    t =   155.23s Get number of matches for: Descendants matching type Button
+    t =   155.38s Get number of matches for: Descendants matching type Button
+    t =   155.49s Checking existence of `"teamPicker.home" Button`
+    t =   156.09s Checking existence of `"teamPicker.home" Button`
+    t =   156.85s Checking existence of `"home.search" Button`
+    t =   157.39s Find the Window (First Match)
+    t =   157.41s Tap Target Application 'PolarReailty.Hawk-Nation'[0.19, 0.94]
+    t =   157.41s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   157.43s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   157.55s     Check for interrupting elements affecting "myTeams" Application
+    t =   157.68s     Synthesize event
+    t =   157.68s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   157.79s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   157.89s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   158.25s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   163.60s Checking existence of `"home.search" Button`
+    t =   163.73s Checking existence of `"home.search" Button`
+    t =   163.89s Checking existence of `"home.search" Button`
+    t =   163.98s Waiting 5.0s for "home.search" Button to exist
+    t =   164.98s     Checking `Expect predicate `existsNoRetry == 1` for object "home.search" Button`
+    t =   164.98s         Checking existence of `"home.search" Button`
+    t =   165.20s Find the "home.search" Button
+    t =   165.39s Tap "home.search" Button
+    t =   165.39s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   165.40s     Find the "home.search" Button
+    t =   165.70s     Check for interrupting elements affecting "home.search" Button
+    t =   165.94s     Synthesize event
+    t =   166.29s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   168.07s Waiting 5.0s for SearchField (First Match) to exist
+    t =   169.12s     Checking `Expect predicate `existsNoRetry == 1` for object SearchField (First Match)`
+    t =   169.12s         Checking existence of `SearchField (First Match)`
+    t =   169.69s Find the SearchField (First Match)
+    t =   170.07s Tap "Search all teams" SearchField
+    t =   170.07s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   170.07s     Find the "Search all teams" SearchField
+    t =   170.45s     Check for interrupting elements affecting "Search all teams" SearchField
+    t =   170.64s     Synthesize event
+    t =   170.94s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   173.81s Type 'Kansas' into "Search all teams" SearchField
+    t =   173.81s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   173.82s     Find the "Search all teams" SearchField
+    t =   174.52s     Check for interrupting elements affecting "Search all teams" SearchField
+    t =   175.12s     Synthesize event
+    t =   175.48s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   185.27s Added attachment named '15-crests-light__13-search-kansas'
+    t =   185.28s Checking existence of `"Search" Button`
+    t =   185.39s Find the "Search" Button
+    t =   185.51s Tap "Search" Button
+    t =   185.51s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   185.52s     Find the "Search" Button
+    t =   185.61s     Check for interrupting elements affecting "Search" Button
+    t =   185.89s     Synthesize event
+    t =   186.20s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   186.26s Checking existence of `"search" Button`
+    t =   187.11s Find the "search" Button
+    t =   189.02s Added attachment named '15-crests-light__14-search-kansas-list'
+    t =   189.02s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   189.32s Press Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.78] for 0.1 seconds, then drag to Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.22] with velocity of 500.00 pixels per second, and then hold for 0.2 seconds 
+    t =   189.32s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   189.32s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   189.52s     Check for interrupting elements affecting "myTeams" Application
+    t =   189.72s     Synthesize event
+    t =   189.72s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   189.93s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   190.06s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   190.26s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   190.41s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   192.12s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   194.47s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   195.20s Added attachment named '15-crests-light__15-search-kansas-scroll1'
+    t =   195.20s Press Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.78] for 0.1 seconds, then drag to Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.22] with velocity of 500.00 pixels per second, and then hold for 0.2 seconds 
+    t =   195.20s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   195.20s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   195.39s     Check for interrupting elements affecting "myTeams" Application
+    t =   195.56s     Synthesize event
+    t =   195.57s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   195.72s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   195.87s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   196.00s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   196.16s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   197.85s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   199.05s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   199.59s Added attachment named '15-crests-light__16-search-kansas-scroll2'
+    t =   199.59s Terminate PolarReailty.Hawk-Nation:44517
+    t =   200.71s Tear Down
+Test Case '-[myTeamsUITests.GUIAuditScreenshotTests test15_CrestLinks]' passed (201.635 seconds).
+Test Suite 'GUIAuditScreenshotTests' passed at 2027-01-02 03:14:01.329.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 3244.015 (3244.043) seconds
+Test Suite 'myTeamsUITests.xctest' passed at 2027-01-02 03:14:01.334.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 3244.015 (3244.048) seconds
+Test Suite 'Selected tests' passed at 2027-01-02 03:14:01.335.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 3244.015 (3244.050) seconds
+2027-01-02 03:14:05.991 xcodebuild[16283:47109] [MT] IDETestOperationsObserverDebug: 3280.564 elapsed -- Testing started completed.
+2027-01-02 03:14:05.992 xcodebuild[16283:47109] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2027-01-02 03:14:05.992 xcodebuild[16283:47109] [MT] IDETestOperationsObserverDebug: 3280.564 sec, +3280.564 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/MyTeams/MyTeams/audit.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started

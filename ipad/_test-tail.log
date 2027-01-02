@@ -1,0 +1,150 @@
+    t =   335.92s     Synthesize event
+    t =   335.93s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   336.03s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   336.12s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   336.22s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   336.32s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   338.09s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   339.35s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   339.66s Press Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.70] for 0.1 seconds, then drag to Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.30] with velocity of 500.00 pixels per second, and then hold for 0.2 seconds 
+    t =   339.66s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   339.66s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   339.76s     Check for interrupting elements affecting "myTeams" Application
+    t =   339.90s         Wait for com.apple.springboard to idle
+    t =   339.93s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   339.93s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   339.94s     Synthesize event
+    t =   339.94s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   340.04s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   340.18s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   340.28s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   340.38s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   342.16s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   343.40s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   343.64s Press Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.70] for 0.1 seconds, then drag to Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.30] with velocity of 500.00 pixels per second, and then hold for 0.2 seconds 
+    t =   343.64s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   343.64s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   343.77s     Check for interrupting elements affecting "myTeams" Application
+    t =   343.88s         Wait for com.apple.springboard to idle
+    t =   343.91s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   343.91s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   343.92s     Synthesize event
+    t =   343.92s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   344.01s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   344.20s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   344.32s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   344.42s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   346.19s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   347.43s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   347.76s Press Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.70] for 0.1 seconds, then drag to Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.30] with velocity of 500.00 pixels per second, and then hold for 0.2 seconds 
+    t =   347.76s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   347.76s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   347.87s     Check for interrupting elements affecting "myTeams" Application
+    t =   347.98s         Wait for com.apple.springboard to idle
+    t =   348.02s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   348.02s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   348.02s     Synthesize event
+    t =   348.03s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   348.21s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   348.41s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   348.67s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   348.95s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   350.87s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   352.10s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   352.49s Press Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.70] for 0.1 seconds, then drag to Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.30] with velocity of 500.00 pixels per second, and then hold for 0.2 seconds 
+    t =   352.49s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   352.50s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   352.69s     Check for interrupting elements affecting "myTeams" Application
+    t =   352.97s         Wait for com.apple.springboard to idle
+    t =   353.03s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   353.03s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   353.03s     Synthesize event
+    t =   353.05s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   353.17s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   353.29s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   353.45s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   353.63s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   355.44s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   356.65s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   357.28s Press Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.70] for 0.1 seconds, then drag to Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.30] with velocity of 500.00 pixels per second, and then hold for 0.2 seconds 
+    t =   357.28s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   357.29s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   357.43s     Check for interrupting elements affecting "myTeams" Application
+    t =   357.56s         Wait for com.apple.springboard to idle
+    t =   357.61s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   357.61s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   357.62s     Synthesize event
+    t =   357.62s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   357.73s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   357.86s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   358.01s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   358.16s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   359.98s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   361.64s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   361.93s Terminate PolarReailty.Hawk-Nation:25839
+    t =   362.94s Setting appearance mode to Dark
+    t =   362.94s     Wait for com.apple.DocumentManager.DockFolderViewService to idle
+    t =   362.95s     Wait for com.apple.springboard to idle
+    t =   363.24s Open PolarReailty.Hawk-Nation
+    t =   363.24s     Launch PolarReailty.Hawk-Nation
+2027-01-02 03:16:15.064 xcodebuild[18036:52447] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2027-01-02 03:16:15.064 xcodebuild[18036:52447] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =   364.95s         Setting up automation session
+    t =   366.37s         Wait for PolarReailty.Hawk-Nation to idle
+    t =   374.32s Waiting 20.0s for "home.settings" Button to exist
+    t =   375.34s     Checking `Expect predicate `existsNoRetry == 1` for object "home.settings" Button`
+    t =   375.34s         Checking existence of `"home.settings" Button`
+    t =   382.42s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   382.82s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   383.19s Press Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.56] for 0.1 seconds, then drag to Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.44] with velocity of 500.00 pixels per second, and then hold for 0.2 seconds 
+    t =   383.19s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   383.19s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   383.40s     Check for interrupting elements affecting "myTeams" Application
+    t =   383.65s         Wait for com.apple.springboard to idle
+    t =   383.71s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   383.72s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   383.72s     Synthesize event
+    t =   383.73s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   383.92s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   384.20s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   384.37s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   384.52s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   385.62s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   388.62s Added attachment named '14-leagues-dark__06-home-leagues-week-forced'
+    t =   388.63s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   389.02s Press Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.78] for 0.1 seconds, then drag to Target Application 'PolarReailty.Hawk-Nation'[0.50, 0.22] with velocity of 500.00 pixels per second, and then hold for 0.2 seconds 
+    t =   389.02s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   389.03s     Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   389.17s     Check for interrupting elements affecting "myTeams" Application
+    t =   389.34s         Wait for com.apple.springboard to idle
+    t =   389.39s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   389.39s Ignoring failure to get hierarchy for remote element in process 16993 (Error getting main window kAXErrorServerNotFound)
+    t =   389.40s     Synthesize event
+    t =   389.40s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   389.61s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   389.77s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   389.89s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   390.00s         Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   392.25s     Wait for PolarReailty.Hawk-Nation to idle
+    t =   393.51s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   394.48s Added attachment named '14-leagues-dark__07-home-leagues-week-forced-scroll1'
+    t =   394.48s Find the Target Application 'PolarReailty.Hawk-Nation'
+    t =   394.86s Terminate PolarReailty.Hawk-Nation:29051
+    t =   395.94s Tear Down
+Test Case '-[myTeamsUITests.GUIAuditScreenshotTests test14_SearchAndLeagues]' passed (396.570 seconds).
+Test Suite 'GUIAuditScreenshotTests' passed at 2027-01-02 03:16:48.379.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 2681.884 (2681.905) seconds
+Test Suite 'myTeamsUITests.xctest' passed at 2027-01-02 03:16:48.380.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 2681.884 (2681.906) seconds
+Test Suite 'Selected tests' passed at 2027-01-02 03:16:48.381.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 2681.884 (2681.907) seconds
+2027-01-02 03:16:51.724 xcodebuild[18036:52447] [MT] IDETestOperationsObserverDebug: 2731.682 elapsed -- Testing started completed.
+2027-01-02 03:16:51.724 xcodebuild[18036:52447] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2027-01-02 03:16:51.724 xcodebuild[18036:52447] [MT] IDETestOperationsObserverDebug: 2731.682 sec, +2731.682 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/MyTeams/MyTeams/audit.xcresult
+
+** TEST EXECUTE SUCCEEDED **
+
+Testing started
