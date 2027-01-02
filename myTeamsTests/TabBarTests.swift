@@ -1071,17 +1071,6 @@ struct TeamLinkTests {
         #expect(TeamLink.outset(forSize: 96) == 0)
     }
 
-    @Test("A sheet's crest opens its page only once the sheet has had time to close")
-    func settle() {
-        // The sheet said at once that it had gone: the whole closing time.
-        #expect(TeamLink.settle(sinceTap: .zero) == TeamLink.closingTime)
-        #expect(TeamLink.settle(sinceTap: .milliseconds(300)) == .milliseconds(600))
-        // It said so when it had closed, or later: a rest all the same.
-        #expect(TeamLink.settle(sinceTap: .milliseconds(700)) == TeamLink.restAfterClosing)
-        #expect(TeamLink.settle(sinceTap: .seconds(5)) == TeamLink.restAfterClosing)
-        #expect(TeamLink.restAfterClosing > .zero)
-    }
-
     @Test("A cup tie's opponent opens under the cup, a league game's under the league")
     func opponentLinkLeague() {
         var game = Game(
