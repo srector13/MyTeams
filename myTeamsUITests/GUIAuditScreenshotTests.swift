@@ -624,7 +624,14 @@ final class GUIAuditScreenshotTests: XCTestCase {
                 }
                 pause(3)
                 if dx < 0.5 { shot("game-sheet") }
-                hero.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
+                // Where the crests are drawn, 45 pt in from each edge of a
+                // 402 pt screen: the hero's accessibility frame runs off
+                // the screen once a venue photo has loaded, so a point
+                // inside it can miss the sheet and close it.
+                let width = app.windows.firstMatch.frame.width
+                app.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: (dx < 0.5 ? 45.0 : 357.0) * width / 402, dy: hero.frame.midY))
+                    .tap()
                 pause(5)
                 shot("sheet-crest-\(dx < 0.5 ? "away" : "home")-tapped")
                 // The opponent's page: back to the team's own.
@@ -667,6 +674,7 @@ final class GUIAuditScreenshotTests: XCTestCase {
         }
 
         // Home, then Search.
+        expandBar(app)
         for _ in 0..<2 where home.exists {
             home.tap()
             pause(1.5)
@@ -719,6 +727,8 @@ final class GUIAuditScreenshotTests: XCTestCase {
                 pause(8)
                 shot("home-top")
                 walk(app, "home-scroll", steps: 3)
+                expandBar(app)
+                pause(1)
                 let womenByID = app.buttons["teamPicker.team.basketball/womens-college-basketball:2305"].firstMatch
                 // By its label on a launch whose bar lost its identifiers.
                 let women = womenByID.exists
@@ -1675,6 +1685,7 @@ final class GUIAuditScreenshotTests: XCTestCase {
         let name = Self.bundledNames[index]
         let header = element("teamPage.header", in: app)
         let named = NSPredicate(format: "label CONTAINS[c] %@", name)
+        expandBar(app)
 
         // By identifier, or by label on a launch whose bar lost its
         // identifiers.
@@ -1996,6 +2007,17 @@ final class GUIAuditScreenshotTests: XCTestCase {
 
     private func pause(_ seconds: TimeInterval) {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// Scrolls the page on screen back to its top, where the bar is at
+    /// full size: scrolled down, it shrinks to the selected tab alone and
+    /// lists no other.
+    @MainActor
+    private func expandBar(_ app: XCUIApplication) {
+        for _ in 0..<6 where app.tabBars.buttons.count < 2 {
+            app.swipeDown(velocity: .fast)
+            pause(0.8)
+        }
     }
 
     /// A tap where an iPhone's floating bar draws its tab at `position`
