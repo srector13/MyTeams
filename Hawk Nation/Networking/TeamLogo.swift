@@ -8,15 +8,6 @@
 
 import SwiftUI
 import UIKit
-import os
-
-/// PROBE ONLY (screenshot branch): each step of a crest's tap, to the log.
-enum LinkTrace {
-    static let log = Logger(subsystem: "com.myTeams", category: "links")
-    static func add(_ line: String) {
-        log.notice("LINK \(line, privacy: .public)")
-    }
-}
 
 // MARK: - Team logo
 
@@ -184,7 +175,6 @@ private struct TeamLinkTap: ViewModifier {
             content
                 .contentShape(Rectangle().inset(by: -TeamLink.outset(forSize: size)))
                 .onTapGesture {
-                    LinkTrace.add("tap \(team.id) page=\(pageID ?? "nil")")
                     open(team)
                 }
         } else {
@@ -219,13 +209,11 @@ private struct TeamLinkSheet: ViewModifier {
             .environment(\.openTeamLink, closing)
             .environment(\.teamLinkPageID, nil)
             .onDisappear {
-                LinkTrace.add("sheet disappear pending=\(pending.team?.id ?? "nil") open=\(open != nil)")
                 guard let team = pending.team, let open else { return }
                 pending.team = nil
                 let wait = TeamLink.settle(sinceTap: ContinuousClock.now - pending.tapped)
                 Task { @MainActor in
                     try? await Task.sleep(for: wait)
-                    LinkTrace.add("sheet settled, opening \(team.id) after \(wait)")
                     open(team)
                 }
             }
@@ -237,7 +225,6 @@ private struct TeamLinkSheet: ViewModifier {
         let underneath = pageID
         let pending = pending
         return { team in
-            LinkTrace.add("sheet closing for \(team.id) underneath=\(underneath ?? "nil")")
             pending.team = team.id == underneath ? nil : team
             pending.tapped = .now
             close()

@@ -174,7 +174,6 @@ struct Home: View {
         Binding {
             visits[teamID] ?? []
         } set: { path in
-            LinkTrace.add("stack of \(teamID) wrote path=\(path.map(\.team.id))")
             visits[teamID] = path.isEmpty ? nil : path
         }
     }
@@ -272,17 +271,12 @@ struct Home: View {
         // tab, any team's page is pushed on its stack, the reader still
         // browsing there.
         .onChange(of: navigator.request) { _, _ in
-            guard let team = navigator.takeRequest() else {
-                LinkTrace.add("home request changed, none to take")
-                return
-            }
-            LinkTrace.add("home request \(team.id) selection=\(selection) search=\(showsSearch) teams=\(teams.map(\.id))")
+            guard let team = navigator.takeRequest() else { return }
             if showsSearch || selection == HomeTabs.searchID {
                 searchPath = HomeRouting.searchPath(searchPath, opening: team)
             } else {
                 apply(HomeRouting.teamOpened(routing, team: team, teams: teams.map(\.id)))
             }
-            LinkTrace.add("home applied visits=\(visits.mapValues { $0.map(\.team.id) })")
         }
         .onChange(of: deepLinkedTeamID, initial: true) { _, link in
             // A link's page opens under Search's cover, so the cover goes.
@@ -845,9 +839,7 @@ final class TeamNavigator {
     func open(resolving team: TeamRef) {
         resolving?.cancel()
         resolving = Task {
-            LinkTrace.add("navigator resolving \(team.id)")
             let found = await FavoritesStore.resolve(team.id, within: .seconds(2))
-            LinkTrace.add("navigator resolved found=\(found != nil) cancelled=\(Task.isCancelled)")
             guard !Task.isCancelled else { return }
             open(found ?? team)
         }
@@ -1035,11 +1027,6 @@ private struct TeamPage: View {
             TeamPageBody(team: team, pages: pages, isVisit: false, showSettings: showSettings)
                 .navigationDestination(for: TeamVisit.self) { visit in
                     TeamPageBody(team: visit.team, pages: pages, isVisit: true, showSettings: showSettings)
-                        .onAppear { LinkTrace.add("visit page appeared \(visit.team.id) over \(team.id)") }
-                        .onDisappear { LinkTrace.add("visit page disappeared \(visit.team.id)") }
-                }
-                .onChange(of: path) { old, new in
-                    LinkTrace.add("tab \(team.id) path \(old.map(\.team.id)) -> \(new.map(\.team.id))")
                 }
         }
     }
